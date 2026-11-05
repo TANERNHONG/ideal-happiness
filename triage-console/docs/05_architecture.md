@@ -15,8 +15,8 @@ SSO sign-in, and only once an administrator has set SSO up (Q17).
 ```
 ┌──────────────────────── Browser (Edge / Chrome) on the laptop ─────────────────────────┐
 │  Project DAD Console · TypeScript + Vite                                               │
-│  Overview · Prepare · Detect · Investigate · Report · Console: Dashboard, Datasets,    │
-│  Patterns, Models, Analyze, Sigma, Review, Data, Reports, Documentation, Settings      │
+│  Overview · Develop · Investigate · Report · Console · Legacy: Dashboard, Pipeline     │
+│  Studio, Random database, Review, Data, Reports, Documentation, Settings, Datasets, …  │
 └───────────────▲────────────────────────────────────────────────────────────────────────┘
                 │ HTTP on 127.0.0.1:8765 (JSON API under /api, the built app, /auth/*)
 ┌───────────────┴──────────────── Local service · Python ─────────────────────────────────┐
@@ -44,7 +44,7 @@ SSO sign-in, and only once an administrator has set SSO up (Q17).
   document the console shows opens it in place, and a link to any other
   project file becomes plain text naming its path.
 - **Shell** (`main.ts`): sidebar, its groups in the order of an investigation
-  (`GROUPS`: Overview, Prepare, Detect, Investigate, Report, Console), each with
+  (`GROUPS`: Overview, Develop, Investigate, Report, Console, Legacy), each with
   its icon; collapsed, the sidebar shows one icon per group and its pages in a
   flyout. Hash routing (`#/data/sql` opens a part
   directly), the model picker docked in every page header, and a page-view
@@ -82,6 +82,13 @@ SSO sign-in, and only once an administrator has set SSO up (Q17).
   lines, codes), all bundled locally (OFL-1.1). The built app loads nothing from the internet.
 
 ## 3. Local service (`triage-console/service/`)
+
+Pipeline Studio is an adjacent development workspace: `web/src/pipeline-flow.ts` defines the portable flow and graph
+checks, and `tabs/pipelines.ts` submits sample/full runs to `/api/studio/`. `service/pipeline_studio.py` plans the graph,
+executes registered operators through background jobs and retains completed runs under `var/pipelines/runs/`.
+Its drafts and artifacts are separate from analyst reviews and reports. Database sources reuse the SQL guard and
+password, with an exception for generated Random database tables. See [Pipeline Studio](07_pipeline_studio.md) for
+the execution contract, storage modes, row limits and remaining work.
 
 The HTTP server is Python's standard library (`ThreadingHTTPServer`). It runs
 in the project's virtual environment, so it can import the pipeline's own code

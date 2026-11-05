@@ -82,7 +82,7 @@ signed-in account (Q3, narrowed by Q17).
 | Documentation | The pipeline as an MRT line map (phases are stations; click one); guides, disclaimers, requirements and the pipeline's notes as bus stops |
 | Settings | Language (6), theme, font and size, animations, the local model and its address, your name, the Dashboard layout (the Dashboard itself as the editor), whitelisted users, the activity log, the admin password and the SQL password |
 
-Advanced mode groups the pages in the order of an investigation: *Overview* (Dashboard), *Prepare* (Datasets, Patterns, Models), *Detect* (Analyze, Sigma), *Investigate* (Review, Explain, Profiles, Data), *Report* (Reports) and *Console* (Documentation, Settings). Models, Data and Review share one Log type dropdown (Q19).
+Advanced mode groups the pages in the order of an investigation: *Overview* (Dashboard), *Develop* (Pipeline Studio, Random database), *Investigate* (Review, Explain, Profiles, Data), *Report* (Reports), *Console* (Documentation, Settings) and *Legacy* (Datasets, Patterns, Models, Analyze, Sigma). Models, Data and Review share one Log type dropdown (Q19).
 
 ### Planned (shown as TODO cards)
 

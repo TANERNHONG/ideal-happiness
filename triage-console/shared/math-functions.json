@@ -1,0 +1,464 @@
+{
+  "functions": [
+    {
+      "id": "add",
+      "label": "Add",
+      "category": "Arithmetic",
+      "signature": "add(x, y)",
+      "example": "add(col(\"value\"), 1)",
+      "description": "Add two numbers or columns."
+    },
+    {
+      "id": "subtract",
+      "label": "Subtract",
+      "category": "Arithmetic",
+      "signature": "subtract(x, y)",
+      "example": "subtract(col(\"value\"), 1)",
+      "description": "Subtract the second number or column from the first."
+    },
+    {
+      "id": "multiply",
+      "label": "Multiply",
+      "category": "Arithmetic",
+      "signature": "multiply(x, y)",
+      "example": "multiply(col(\"value\"), 2)",
+      "description": "Multiply two numbers or columns."
+    },
+    {
+      "id": "divide",
+      "label": "Divide",
+      "category": "Arithmetic",
+      "signature": "divide(x, y)",
+      "example": "divide(col(\"value\"), 2)",
+      "description": "Divide two numbers or columns; zero denominators are invalid."
+    },
+    {
+      "id": "power",
+      "label": "Power",
+      "category": "Arithmetic",
+      "signature": "power(x, exponent)",
+      "example": "power(col(\"value\"), 2)",
+      "description": "Raise a value to a power in the real number domain."
+    },
+    {
+      "id": "root",
+      "label": "Root",
+      "category": "Arithmetic",
+      "signature": "root(x, degree)",
+      "example": "root(col(\"value\"), 3)",
+      "description": "Real root; negative values allow odd integer degrees. Degree cannot be zero."
+    },
+    {
+      "id": "sqrt",
+      "label": "Square root",
+      "category": "Arithmetic",
+      "signature": "sqrt(x)",
+      "example": "sqrt(col(\"value\"))",
+      "description": "Square root of non-negative real values."
+    },
+    {
+      "id": "cbrt",
+      "label": "Cube root",
+      "category": "Arithmetic",
+      "signature": "cbrt(x)",
+      "example": "cbrt(col(\"value\"))",
+      "description": "Real cube root, including negative values."
+    },
+    {
+      "id": "reciprocal",
+      "label": "Reciprocal",
+      "category": "Arithmetic",
+      "signature": "reciprocal(x)",
+      "example": "reciprocal(col(\"value\"))",
+      "description": "One divided by a nonzero value."
+    },
+    {
+      "id": "exp",
+      "label": "Exponential",
+      "category": "Exponents & logarithms",
+      "signature": "exp(x)",
+      "example": "exp(col(\"value\"))",
+      "description": "Raise e to a value; overflow is invalid."
+    },
+    {
+      "id": "expm1",
+      "label": "Exponential minus one",
+      "category": "Exponents & logarithms",
+      "signature": "expm1(x)",
+      "example": "expm1(col(\"value\"))",
+      "description": "Compute exp(x) - 1 accurately near zero."
+    },
+    {
+      "id": "ln",
+      "label": "Natural logarithm",
+      "category": "Exponents & logarithms",
+      "signature": "ln(x)",
+      "example": "ln(col(\"value\"))",
+      "description": "Natural logarithm of strictly positive real values."
+    },
+    {
+      "id": "log",
+      "label": "Natural logarithm (alias)",
+      "category": "Exponents & logarithms",
+      "signature": "log(x)",
+      "example": "log(col(\"value\"))",
+      "description": "Alias of ln: logarithm to base e."
+    },
+    {
+      "id": "log10",
+      "label": "Base-10 logarithm",
+      "category": "Exponents & logarithms",
+      "signature": "log10(x)",
+      "example": "log10(col(\"value\"))",
+      "description": "Base-10 logarithm of strictly positive real values."
+    },
+    {
+      "id": "log2",
+      "label": "Base-2 logarithm",
+      "category": "Exponents & logarithms",
+      "signature": "log2(x)",
+      "example": "log2(col(\"value\"))",
+      "description": "Base-2 logarithm of strictly positive real values."
+    },
+    {
+      "id": "log1p",
+      "label": "Logarithm of one plus x",
+      "category": "Exponents & logarithms",
+      "signature": "log1p(x)",
+      "example": "log1p(col(\"value\"))",
+      "description": "Compute ln(1+x) accurately; x must exceed -1."
+    },
+    {
+      "id": "log_base",
+      "label": "Logarithm to a chosen base",
+      "category": "Exponents & logarithms",
+      "signature": "log_base(x, base)",
+      "example": "log_base(col(\"value\"), 2)",
+      "description": "Positive x; positive base other than one."
+    },
+    {
+      "id": "sin",
+      "label": "Sine",
+      "category": "Trigonometry",
+      "signature": "sin(x)",
+      "example": "sin(radians(col(\"value\")))",
+      "description": "Sine; angles are radians."
+    },
+    {
+      "id": "cos",
+      "label": "Cosine",
+      "category": "Trigonometry",
+      "signature": "cos(x)",
+      "example": "cos(radians(col(\"value\")))",
+      "description": "Cosine; angles are radians."
+    },
+    {
+      "id": "tan",
+      "label": "Tangent",
+      "category": "Trigonometry",
+      "signature": "tan(x)",
+      "example": "tan(radians(col(\"value\")))",
+      "description": "Tangent; angles are radians; odd multiples of pi/2 are undefined."
+    },
+    {
+      "id": "asin",
+      "label": "Inverse sine",
+      "category": "Trigonometry",
+      "signature": "asin(x)",
+      "example": "asin(col(\"value\"))",
+      "description": "Inverse sine in radians; x must be between -1 and 1."
+    },
+    {
+      "id": "acos",
+      "label": "Inverse cosine",
+      "category": "Trigonometry",
+      "signature": "acos(x)",
+      "example": "acos(col(\"value\"))",
+      "description": "Inverse cosine in radians; x must be between -1 and 1."
+    },
+    {
+      "id": "atan",
+      "label": "Inverse tangent",
+      "category": "Trigonometry",
+      "signature": "atan(x)",
+      "example": "atan(col(\"value\"))",
+      "description": "Inverse tangent in radians."
+    },
+    {
+      "id": "atan2",
+      "label": "Two-coordinate angle",
+      "category": "Trigonometry",
+      "signature": "atan2(y, x)",
+      "example": "atan2(col(\"value\"), 1)",
+      "description": "Angle in radians from two coordinates; (0,0) is invalid."
+    },
+    {
+      "id": "radians",
+      "label": "Degrees to radians",
+      "category": "Trigonometry",
+      "signature": "radians(x)",
+      "example": "radians(col(\"value\"))",
+      "description": "Convert an angle from degrees to radians."
+    },
+    {
+      "id": "degrees",
+      "label": "Radians to degrees",
+      "category": "Trigonometry",
+      "signature": "degrees(x)",
+      "example": "degrees(col(\"value\"))",
+      "description": "Convert an angle from radians to degrees."
+    },
+    {
+      "id": "hypot",
+      "label": "Hypotenuse",
+      "category": "Trigonometry",
+      "signature": "hypot(x, y)",
+      "example": "hypot(col(\"value\"), 1)",
+      "description": "Euclidean length of two coordinates."
+    },
+    {
+      "id": "sinh",
+      "label": "Hyperbolic sine",
+      "category": "Hyperbolic functions",
+      "signature": "sinh(x)",
+      "example": "sinh(col(\"value\"))",
+      "description": "Hyperbolic sine."
+    },
+    {
+      "id": "cosh",
+      "label": "Hyperbolic cosine",
+      "category": "Hyperbolic functions",
+      "signature": "cosh(x)",
+      "example": "cosh(col(\"value\"))",
+      "description": "Hyperbolic cosine."
+    },
+    {
+      "id": "tanh",
+      "label": "Hyperbolic tangent",
+      "category": "Hyperbolic functions",
+      "signature": "tanh(x)",
+      "example": "tanh(col(\"value\"))",
+      "description": "Hyperbolic tangent."
+    },
+    {
+      "id": "asinh",
+      "label": "Inverse hyperbolic sine",
+      "category": "Hyperbolic functions",
+      "signature": "asinh(x)",
+      "example": "asinh(col(\"value\"))",
+      "description": "Inverse hyperbolic sine."
+    },
+    {
+      "id": "acosh",
+      "label": "Inverse hyperbolic cosine",
+      "category": "Hyperbolic functions",
+      "signature": "acosh(x)",
+      "example": "acosh(col(\"value\"))",
+      "description": "Inverse hyperbolic cosine; x must be at least one."
+    },
+    {
+      "id": "atanh",
+      "label": "Inverse hyperbolic tangent",
+      "category": "Hyperbolic functions",
+      "signature": "atanh(x)",
+      "example": "atanh(col(\"value\"))",
+      "description": "Inverse hyperbolic tangent; -1 < x < 1."
+    },
+    {
+      "id": "abs",
+      "label": "Absolute value",
+      "category": "Rounding & bounds",
+      "signature": "abs(x)",
+      "example": "abs(col(\"value\"))",
+      "description": "Absolute value."
+    },
+    {
+      "id": "sign",
+      "label": "Sign",
+      "category": "Rounding & bounds",
+      "signature": "sign(x)",
+      "example": "sign(col(\"value\"))",
+      "description": "Return -1, 0 or 1 according to the sign."
+    },
+    {
+      "id": "floor",
+      "label": "Round down",
+      "category": "Rounding & bounds",
+      "signature": "floor(x)",
+      "example": "floor(col(\"value\"))",
+      "description": "Round toward negative infinity."
+    },
+    {
+      "id": "ceil",
+      "label": "Round up",
+      "category": "Rounding & bounds",
+      "signature": "ceil(x)",
+      "example": "ceil(col(\"value\"))",
+      "description": "Round toward positive infinity."
+    },
+    {
+      "id": "trunc",
+      "label": "Truncate",
+      "category": "Rounding & bounds",
+      "signature": "trunc(x)",
+      "example": "trunc(col(\"value\"))",
+      "description": "Discard the fractional part toward zero."
+    },
+    {
+      "id": "round",
+      "label": "Round",
+      "category": "Rounding & bounds",
+      "signature": "round(x, digits)",
+      "example": "round(col(\"value\"), 2)",
+      "description": "Round half to even; optional integer digits from -12 to 12 (default zero)."
+    },
+    {
+      "id": "clip",
+      "label": "Clamp to bounds",
+      "category": "Rounding & bounds",
+      "signature": "clip(x, lower, upper)",
+      "example": "clip(col(\"value\"), 0, 100)",
+      "description": "Clamp values to an inclusive interval; lower must not exceed upper."
+    },
+    {
+      "id": "minimum",
+      "label": "Pairwise minimum",
+      "category": "Rounding & bounds",
+      "signature": "minimum(x, y)",
+      "example": "minimum(col(\"value\"), 100)",
+      "description": "Smaller of two values, with invalid values propagated."
+    },
+    {
+      "id": "maximum",
+      "label": "Pairwise maximum",
+      "category": "Rounding & bounds",
+      "signature": "maximum(x, y)",
+      "example": "maximum(col(\"value\"), 0)",
+      "description": "Larger of two values, with invalid values propagated."
+    },
+    {
+      "id": "sum",
+      "label": "Sum",
+      "category": "Reducers",
+      "signature": "sum(x, ...)",
+      "example": "sum(col(\"value\"))",
+      "description": "Row: sum arguments. Column: sum all selected cells. Rolling: trailing sum of one expression."
+    },
+    {
+      "id": "mean",
+      "label": "Mean",
+      "category": "Reducers",
+      "signature": "mean(x, ...)",
+      "example": "mean(col(\"value\"))",
+      "description": "Row: mean arguments. Column: mean all selected cells. Rolling: trailing mean of one expression."
+    },
+    {
+      "id": "median",
+      "label": "Median",
+      "category": "Reducers",
+      "signature": "median(x, ...)",
+      "example": "median(col(\"value\"))",
+      "description": "Row: median arguments. Column: median all selected cells. Rolling: trailing median of one expression."
+    },
+    {
+      "id": "min",
+      "label": "Minimum",
+      "category": "Reducers",
+      "signature": "min(x, ...)",
+      "example": "min(col(\"value\"))",
+      "description": "Row: minimum argument. Column: minimum selected cell. Rolling: trailing minimum of one expression."
+    },
+    {
+      "id": "max",
+      "label": "Maximum",
+      "category": "Reducers",
+      "signature": "max(x, ...)",
+      "example": "max(col(\"value\"))",
+      "description": "Row: maximum argument. Column: maximum selected cell. Rolling: trailing maximum of one expression."
+    },
+    {
+      "id": "product",
+      "label": "Product",
+      "category": "Reducers",
+      "signature": "product(x, ...)",
+      "example": "product(col(\"value\"))",
+      "description": "Row: multiply arguments. Column: multiply all selected cells. Rolling: trailing product of one expression."
+    },
+    {
+      "id": "std",
+      "label": "Population standard deviation",
+      "category": "Reducers",
+      "signature": "std(x, ...)",
+      "example": "std(col(\"value\"))",
+      "description": "Population standard deviation (ddof=0) across arguments, selected cells, or a trailing window."
+    },
+    {
+      "id": "variance",
+      "label": "Population variance",
+      "category": "Reducers",
+      "signature": "variance(x, ...)",
+      "example": "variance(col(\"value\"))",
+      "description": "Population variance (ddof=0) across arguments, selected cells, or a trailing window."
+    },
+    {
+      "id": "lag",
+      "label": "Previous value",
+      "category": "Row order",
+      "signature": "lag(x, periods)",
+      "example": "lag(col(\"value\"), 1)",
+      "description": "Row/rolling scopes: shift by 1–10,000 rows (default one), preserving input order. Leading gaps are null."
+    },
+    {
+      "id": "diff",
+      "label": "Difference from previous value",
+      "category": "Row order",
+      "signature": "diff(x, periods)",
+      "example": "diff(col(\"value\"), 1)",
+      "description": "Row/rolling scopes: current minus prior value, with 1–10,000 row periods (default one). Leading gaps are null."
+    },
+    {
+      "id": "cumsum",
+      "label": "Cumulative sum",
+      "category": "Row order",
+      "signature": "cumsum(x)",
+      "example": "cumsum(col(\"value\"))",
+      "description": "Row/rolling scopes: cumulative sum in existing row order; invalid values are propagated."
+    },
+    {
+      "id": "cumprod",
+      "label": "Cumulative product",
+      "category": "Row order",
+      "signature": "cumprod(x)",
+      "example": "cumprod(col(\"value\"))",
+      "description": "Row/rolling scopes: cumulative product in existing row order; invalid values are propagated."
+    },
+    {
+      "id": "col",
+      "label": "Column by name",
+      "category": "Columns",
+      "signature": "col(\"column name\")",
+      "example": "col(\"value\")",
+      "description": "Read a numeric column, including names containing spaces."
+    }
+  ],
+  "constants": [
+    {
+      "id": "pi",
+      "label": "Pi",
+      "value": 3.141592653589793,
+      "description": "The circle constant π; trigonometric angles use radians."
+    },
+    {
+      "id": "e",
+      "label": "Euler's number",
+      "value": 2.718281828459045,
+      "description": "The natural exponential base."
+    },
+    {
+      "id": "tau",
+      "label": "Tau",
+      "value": 6.283185307179586,
+      "description": "One full turn in radians (2π)."
+    }
+  ]
+}

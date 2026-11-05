@@ -18,9 +18,10 @@ The console opens in **Simple** mode: four pages in the menu.
 
 The *Simple · Advanced* switch at the top of the menu shows every page
 described below. Your choice is kept. In Advanced, the menu is grouped in the order
-of an investigation: *Overview* (Dashboard), *Prepare* (Datasets, Patterns, Models),
-*Detect* (Analyze, Sigma), *Investigate* (Review, Audit, Explain, Profiles, Data), *Report* (Reports) and
-*Console* (Documentation, Settings). The logo and the mode switch stay at the top of the menu and the arrows at its
+of an investigation: *Overview* (Dashboard), *Develop* (Pipeline Studio, Random database),
+*Investigate* (Review, Audit, Explain, Profiles, Data), *Report* (Reports), *Console* (Documentation, Settings) and
+*Legacy* (Datasets, Patterns, Models, Analyze, Sigma: the earlier preparation and detection pages, which Pipeline Studio
+now covers). The logo and the mode switch stay at the top of the menu and the arrows at its
 foot, both always in view; only the pages between them scroll. The arrows shrink the menu to one icon per group:
 point at one (or click it) for its pages.
 

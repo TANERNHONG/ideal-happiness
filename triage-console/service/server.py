@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, urlparse
 from . import analyze, auth, catalog, cluster_index, datasets, clusters, event_counts, ip_flows, jobs, llm, report_ai, review_context, scoring, sql, sql_guard, sql_lock, store, uploads, variants
 from .config import APP, DATA, DEV_ORIGINS, DOCS, FROZEN, HOST, PORT, ROOT, WEB_DIST, WIDGET_ID, load_settings, restore_frozen_caches, save_settings
 from . import outliers, patterns, reports, report_maps, review_filters, sigma, sigma_ai, sigma_form, tabular, whitelist
-from . import audit, event_log_docs, explain, pipeline_studio, profiles, retention, yields
+from . import audit, event_log_docs, explain, pipeline_studio, profiles, random_db, retention, yields
 
 MAX_BODY = 64 * 1024 * 1024
 # The app's own page may run only its own scripts, load nothing from elsewhere and never sit inside another site's
@@ -110,7 +110,8 @@ def studio_validate(q, body):
 
 def _studio_access(body):
     flow = pipeline_studio.document(body.get("draft"))
-    if any(node["kind"] == "database" for node in flow["nodes"]):
+    # The random database holds only generated values; the console's and local SQLite files need the SQL password.
+    if any(node["kind"] == "database" and node["config"].get("database", "console") != "random" for node in flow["nodes"]):
         sql_lock.require(body.get("token"))
     return flow
 
@@ -153,6 +154,32 @@ def studio_run_info(q, body):
 @route("GET", "/api/studio/output")
 def studio_output(q, body):
     return pipeline_studio.output(q.get("run", ""), q.get("node", ""), int(q.get("limit", "200")))
+
+
+# --- random database: generated development tables, held in memory only ---------
+
+@route("GET", "/api/random/tables")
+def random_tables(q, body):
+    return random_db.tables()
+
+
+@route("POST", "/api/random/generate")
+def random_generate(q, body):
+    result = random_db.generate(body or {})
+    store.log_action(_actor(), "random_table", result["name"], {"rows": result["rows"], "columns": len(result["columns"]), "seed": result["seed"]})
+    return result
+
+
+@route("GET", "/api/random/table")
+def random_table(q, body):
+    return random_db.preview(q.get("name", ""), int(q.get("limit", "100")))
+
+
+@route("POST", "/api/random/drop")
+def random_drop(q, body):
+    result = random_db.drop((body or {}).get("name", ""))
+    store.log_action(_actor(), "random_table_drop", result["dropped"], {})
+    return result
 
 
 @route("GET", "/api/models")

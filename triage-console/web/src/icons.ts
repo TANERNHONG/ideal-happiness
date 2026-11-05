@@ -27,6 +27,7 @@ import cornersOut from "@phosphor-icons/core/regular/corners-out.svg?raw";
 import cpu from "@phosphor-icons/core/regular/cpu.svg?raw";
 import crosshair from "@phosphor-icons/core/regular/crosshair.svg?raw";
 import database from "@phosphor-icons/core/regular/database.svg?raw";
+import diceFive from "@phosphor-icons/core/regular/dice-five.svg?raw";
 import dotsSixVertical from "@phosphor-icons/core/regular/dots-six-vertical.svg?raw";
 import downloadSimple from "@phosphor-icons/core/regular/download-simple.svg?raw";
 import envelopeSimple from "@phosphor-icons/core/regular/envelope-simple.svg?raw";
@@ -131,7 +132,7 @@ const ICONS: Record<string, string> = {
   desktop, "shield-warning": shieldWarning, eye, note, "align-left": textAlignLeft, "align-center": textAlignCenter,
   // Advanced mode's menu groups, in the order of an investigation (main.ts)
   "group-overview": binoculars, "group-develop": layout, "group-prepare": toolbox, "group-detect": siren, "group-investigate": detective,
-  "group-report": clipboardText, "group-console": gearSix,
+  "group-report": clipboardText, "group-console": gearSix, "group-legacy": archive, random: diceFive,
 };
 
 /** The icons a Dashboard tile can show (the tile dialog's picker), grouped loosely: states, attention, time and trend,
@@ -151,6 +152,22 @@ export const VIEW_ICONS: Record<string, string> = {
 };
 
 const shapes = new Map<string, string[]>();
+// Statistical blocks use small diagrams: means, groups, ranks, matched pairs and a contingency table.
+// Keep these as local stroked paths so the six tests remain distinguishable at library-tile size.
+const STATISTICAL_SHAPES: Record<string, string[]> = {
+  "sliding-window": ["M24 200H232M40 184V112H72V184M104 184V72H136V184M168 184V40H200V184", "M96 24H224V192H96Z", "M128 224H216M200 208L216 224L200 240"],
+  "row-operations": ["M24 48H152M24 96H120M24 144H152M24 192H120", "M200 32V216M176 192L200 216L224 192", "M32 232H152"],
+  "group-summary": ["M24 40H72V72H24ZM24 112H72V144H24ZM24 184H72V216H24Z", "M88 56H112V200H88M112 128H144M128 112L144 128L128 144", "M160 72H232V184H160ZM160 112H232M192 72V184"],
+  "math-function": ["M24 208H232M48 224V32", "M64 192C96 192 88 64 128 64S160 192 216 40", "M160 216L208 168M160 168L208 216"],
+  "normalize-scale": ["M40 48H104M40 128H216M40 208H152", "M104 32V64M216 112V144M152 192V224", "M24 80V16M24 160V96M24 240V176"],
+  "encode-category": ["M24 32H72V80H24ZM24 104H72V152H24ZM24 176H72V224H24Z", "M88 56H120M104 40L120 56L104 72M88 128H120M104 112L120 128L104 144M88 200H120M104 184L120 200L104 216", "M144 32H232V224H144ZM144 96H232M144 160H232M176 32V224M204 32V224", "M148 36L172 92M180 100L200 156M208 164L228 220"],
+  "stat-t-test": ["M24 200H232", "M28 192C56 192 48 64 88 64S120 192 144 192", "M112 192C140 192 132 96 172 96S204 192 232 192", "M88 48V216M172 80V216"],
+  "stat-anova": ["M24 216H232", "M56 48V192M32 112H80V160H32ZM40 48H72M40 192H72", "M128 32V176M104 64H152V120H104ZM112 32H144M112 176H144", "M200 80V200M176 136H224V176H176ZM184 80H216M184 200H216"],
+  "stat-mann-whitney": ["M24 208H232M40 208V152H80V112H120V72H160V40H208", "M40 56H64M88 56H112M136 176H160M184 176H208", "M48 48V64M96 48V64M144 168V184M192 168V184"],
+  "stat-wilcoxon": ["M48 48H208M48 208H208", "M64 80L112 176M128 80L176 176M192 80L64 176", "M56 72H72V88H56ZM120 72H136V88H120ZM184 72H200V88H184Z", "M104 168H120V184H104ZM168 168H184V184H168ZM56 168H72V184H56Z"],
+  "stat-kruskal": ["M24 200H232", "M40 152H80M56 136V168M80 120H120M96 104V136M120 88H160M136 72V104M160 56H208M184 40V72", "M40 192V176M96 192V160M152 192V144M208 192V128"],
+  "stat-chi-square": ["M32 32H224V224H32ZM96 32V224M160 32V224M32 96H224M32 160H224", "M56 56H72V72H56ZM184 56H200V72H184ZM120 120H136V136H120ZM56 184H72V200H56ZM184 184H200V200H184Z"],
+};
 const pathsOf = (name: string) => {
   const key = name in ICONS ? name : "individual";
   let d = shapes.get(key);
@@ -159,6 +176,8 @@ const pathsOf = (name: string) => {
 };
 
 export function icon(name: string, size = 20): SVGSVGElement {
+  if (STATISTICAL_SHAPES[name]) return svg("svg", { width: size, height: size, viewBox: "0 0 256 256", fill: "none", "aria-hidden": "true", class: "icon" },
+    STATISTICAL_SHAPES[name].map((d) => svg("path", { d, stroke: "currentColor", "stroke-width": 12, "stroke-linecap": "round", "stroke-linejoin": "round" })));
   return svg("svg", { width: size, height: size, viewBox: "0 0 256 256", fill: "currentColor", "aria-hidden": "true", class: "icon" },
     pathsOf(name).map((d) => svg("path", { d })));
 }

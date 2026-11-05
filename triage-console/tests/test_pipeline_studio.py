@@ -66,10 +66,10 @@ class PipelineStudio(unittest.TestCase):
                     node("check", "check", min_rows="2", required_columns="host,event_type"),
                     node("output", "output", name="Failed rows"))
 
-    def test_all_23_registered_operators_have_resolvable_catalog_references(self):
+    def test_all_registered_operators_have_resolvable_catalog_references(self):
         expected = {"sql", "csv", "api", "database", "raw", "parse", "classify", "transform", "filter", "aggregate",
                     "preprocess", "observations", "features", "labels", "detect", "unsupervised", "supervised", "sigma",
-                    "check", "evaluate", "evidence", "report", "output"}
+                    "check", "evaluate", "evidence", "report", "output", "t_test", "anova", "mann_whitney", "wilcoxon", "kruskal_wallis", "chi_square", "math", "scale", "encode", "window", "rows", "summary"}
         entries = studio.catalog()["executors"]
         self.assertEqual(set(entries), expected)
         for kind, entry in entries.items():
@@ -186,6 +186,32 @@ class PipelineStudio(unittest.TestCase):
         self.assertEqual((rows[1]["raw_message"], rows[1]["event_type"]), ("not recognized", "UNCLASSIFIED"))
         self.assertEqual(rows[2]["outcome"], "failed")
 
+    def test_empty_parsed_events_preserve_schema_through_sigma_and_output(self):
+        rule = """title: Fabricated failed-login rule
+logsource:
+  product: solaris
+  service: auth
+detection:
+  selection:
+    event_type: LOGIN
+  condition: selection
+"""
+        document = flow(node("source", "csv", csv="raw_message,provenance\n"),
+                        node("parse", "parse", method="regex", regex=r"(?P<host>sample-host-\d+)", event_type="LOGIN"),
+                        node("sigma", "sigma", source="auth", yaml=rule),
+                        node("check", "check", min_rows="0", required_columns="raw_message,provenance,host,event_type,sigma_match,sigma_rules"),
+                        node("output", "output", name="Empty events"))
+        result = self.run_flow(document)
+        for node_id in ("parse", "sigma", "check", "output"):
+            with self.subTest(node_id=node_id):
+                output = studio.output(result["id"], node_id)
+                self.assertEqual(output["rows"], [])
+                self.assertTrue({"raw_message", "provenance", "host", "event_type"}.issubset(output["columns"]))
+                if node_id != "parse":
+                    self.assertTrue({"sigma_match", "sigma_rules"}.issubset(output["columns"]))
+                with closing(sqlite3.connect(self.runs / result["id"] / f"{node_id}.sqlite")) as con:
+                    self.assertEqual(con.execute("SELECT COUNT(*) FROM data").fetchone()[0], 0)
+
     def test_sample_sql_runs_real_sqlite_aggregation_and_refuses_writes(self):
         result = self.run_flow(flow(node("source", "sql", query="SELECT event_type, COUNT(*) AS count FROM sample_events GROUP BY event_type ORDER BY event_type")))
         self.assertEqual({row["event_type"]: row["count"] for row in result["rows"]}, {"SSH_LOGIN_ACCEPTED": 7, "SSH_LOGIN_FAILED": 5})
@@ -297,6 +323,38 @@ class PipelineStudio(unittest.TestCase):
         self.assertFalse(result["valid"])
         self.assertIn("cannot be model features", self.item(result, "model")["message"])
         self.assertEqual(self.item(result, "metrics")["status"], "skipped")
+
+    def renamed_classification_flow(self):
+        nodes = self.classification_flow()["nodes"]
+        for block in nodes:
+            if block["kind"] in {"supervised", "evaluate"}:
+                block["config"].pop("label_column")
+        return flow(*nodes[:3], node("rename", "transform", operation="rename", column="target", new_name="review_label"),
+                    node("scale", "preprocess", operation="standard_scale", columns="x"), *nodes[3:])
+
+    def test_renaming_target_preserves_label_meanings_and_default_training_and_evaluation(self):
+        result = self.run_flow(self.renamed_classification_flow(), persist=False)
+        self.assertEqual(self.item(result, "rename")["meta"]["label_column"], "review_label")
+        model = self.item(result, "model")["meta"]
+        self.assertEqual(model["label_column"], "review_label")
+        self.assertEqual(model["features"], ["x"])
+        self.assertEqual(model["label_mapping"], {"0": "normal", "1": "review"})
+        metrics = self.item(result, "metrics")["meta"]["metrics"]
+        self.assertEqual(metrics["evaluated_rows"], 6)
+        self.assertEqual(metrics["confusion_matrix"], [[0, 3], [3, 0]])
+        self.assertEqual(metrics["label_mapping"], model["label_mapping"])
+
+    def test_renamed_target_remains_protected_from_preprocessing_and_model_features(self):
+        for target, setting in (("scale", "columns"), ("model", "features")):
+            with self.subTest(target=target):
+                document = self.renamed_classification_flow()
+                block = next(block for block in document["nodes"] if block["id"] == target)
+                block["config"][setting] = "review_label"
+                result = studio.run(document, persist=False)
+                self.assertFalse(result["valid"])
+                self.assertEqual(self.item(result, target)["status"], "failed")
+                self.assertIn("label" if target == "scale" else "cannot be model features", self.item(result, target)["message"].lower())
+                self.assertEqual(self.item(result, "metrics")["status"], "skipped")
 
     def test_isolation_forest_evaluation_describes_workload_without_attack_claims(self):
         rows = [(i / 100 if i < 28 else 10 + i, "train" if i < 28 else "test") for i in range(40)]

@@ -29,6 +29,7 @@ import pandas as pd
 from scipy import sparse
 
 from .config import VAR, load_settings
+from . import pipeline_math, pipeline_preprocessing, pipeline_statistics, pipeline_tables, pipeline_windows
 
 RUNS = VAR / "pipelines" / "runs"
 MAX_ROWS = 100_000
@@ -36,13 +37,16 @@ SAMPLE_ROWS = 1_000
 MAX_BYTES = 16 * 1024 * 1024
 KINDS = {"sql", "csv", "api", "database", "raw", "parse", "transform", "filter", "aggregate", "check", "preprocess",
          "sigma", "labels", "unsupervised", "supervised", "evaluate", "classify", "observations", "features", "detect", "evidence", "report", "output"}
+KINDS.update(pipeline_statistics.KINDS)
+KINDS.update({"math", "scale", "encode", "window", "rows", "summary"})
 INPUTS = {kind: "table" for kind in KINDS}
 INPUTS.update({kind: None for kind in ("sql", "csv", "api", "database", "raw")})
 INPUTS.update(observations="events", features="observations", detect="features", sigma="events", evidence="alerts", report="evidence", evaluate="predictions")
 OUTPUTS = {kind: "table" for kind in KINDS}
 OUTPUTS.update(parse="events", classify="events", observations="observations", features="features", detect="alerts", evidence="evidence",
                report="report", labels="labelled_table", supervised="predictions", unsupervised="predictions", evaluate="metrics", sigma="alerts")
-PRESERVES = {"transform", "filter", "check", "preprocess", "output"}
+OUTPUTS.update({kind: "metrics" for kind in pipeline_statistics.KINDS})
+PRESERVES = {"transform", "filter", "check", "preprocess", "scale", "encode", "window", "rows", "output"}
 METRICS = [
     {"id": "classification", "label": "Classification", "description": "Held-out accuracy, balanced accuracy, macro precision, recall and F1, confusion matrix; ROC AUC and average precision when scores permit."},
     {"id": "regression", "label": "Regression", "description": "Held-out mean absolute error, mean squared error, root mean squared error and R²."},
@@ -92,7 +96,8 @@ def _table(frame, upstream=None, **meta):
         if upstream is not None and upstream.matrix is not None:
             matrix = upstream.matrix[frame.index.to_numpy(dtype=int)]
     else:
-        rows, columns = _json(frame), []
+        rows = _json(frame)
+        columns = list(upstream.columns) if not rows and upstream is not None else []
         if upstream is not None and upstream.matrix is not None and len(rows) == len(upstream.rows): matrix = upstream.matrix
     return Artifact(rows, columns, upstream.contract if upstream else "table", {**(upstream.meta if upstream else {}), **meta}, matrix)
 
@@ -166,12 +171,38 @@ def validate(value):
         for node in ready:
             node_id, kind = node["id"], node["kind"]
             parents = incoming[node_id]
-            if (INPUTS[kind] is None and parents) or (INPUTS[kind] is not None and len(parents) != 1):
+            statistical = kind in pipeline_statistics.KINDS
+            if (INPUTS[kind] is None and parents) or (INPUTS[kind] is not None and (not parents if statistical else len(parents) != 1)):
                 issues.append({"severity": "error", "nodeId": node_id, "message": "Sources accept no input; processing blocks require exactly one input."})
             actual = contracts.get(parents[0]) if parents else None
             expected = INPUTS[kind]
-            if actual and expected and actual != expected and not (expected == "table" and actual != "report"):
-                issues.append({"severity": "error", "nodeId": node_id, "message": f"Input is {actual}; {node['label']} needs {expected}."})
+            for parent in parents:
+                parent_contract = contracts.get(parent)
+                if parent_contract and expected and parent_contract != expected and not (expected == "table" and parent_contract != "report"):
+                    issues.append({"severity": "error", "nodeId": node_id, "message": f"Input is {parent_contract}; {node['label']} needs {expected}."})
+            if statistical:
+                try:
+                    pipeline_statistics.configuration(kind, node["config"], parents)
+                except ValueError as error:
+                    issues.append({"severity": "error", "nodeId": node_id, "message": str(error)})
+            if kind == "math":
+                try:
+                    pipeline_math.configuration(node["config"])
+                except ValueError as error:
+                    issues.append({"severity": "error", "nodeId": node_id, "message": str(error)})
+            if kind in {"window", "rows", "summary"}:
+                try:
+                    if kind == "window":
+                        pipeline_windows.configuration(node["config"])
+                    else:
+                        pipeline_tables.configuration(kind, node["config"])
+                except ValueError as error:
+                    issues.append({"severity": "error", "nodeId": node_id, "message": str(error)})
+            if kind in {"scale", "encode"} or kind == "preprocess" and node["config"].get("operation") in pipeline_preprocessing.SCALE_OPERATIONS | pipeline_preprocessing.ENCODE_OPERATIONS:
+                try:
+                    pipeline_preprocessing.configuration(kind, node["config"])
+                except ValueError as error:
+                    issues.append({"severity": "error", "nodeId": node_id, "message": str(error)})
             contracts[node_id] = actual if kind in PRESERVES and actual else OUTPUTS[kind]
             order.append(node_id)
             remaining.remove(node)
@@ -243,6 +274,10 @@ def _source(node, context):
         if c.get("database", "console") == "console":
             result = sql.run(query, max_rows=context["limit"])
             return Artifact([dict(zip(result["columns"], row)) for row in result["rows"]], result["columns"], meta={"truncated": result["truncated"]})
+        if c["database"] == "random":
+            from . import random_db
+            result = random_db.query(query, context["limit"])
+            return Artifact(result["rows"], result["columns"], meta={"truncated": result["truncated"]})
         path = Path(c["database"]).expanduser().resolve()
         if not path.is_file() or path.suffix.lower() not in {".db", ".sqlite", ".sqlite3"}:
             raise ValueError("Choose an existing local SQLite database file.")
@@ -298,6 +333,7 @@ def _parse(node, artifact, context):
     method = "builtin" if node["kind"] == "classify" else c.get("method", "builtin")
     source = c.get("source", artifact.meta.get("source", "auth"))
     month = c.get("month", artifact.meta.get("month", "2026-07"))
+    output_columns = [*artifact.columns, "raw_message", "line_number", "event_type"]
     if not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])", month):
         raise ValueError("Parsing month must be YYYY-MM.")
     if method == "builtin":
@@ -306,6 +342,7 @@ def _parse(node, artifact, context):
         parsed = analyze._parse(source, lines, month)
         out = [{**row, **_json(fields), "raw_message": line, "line_number": i, "_lineage": [i]} for i, (row, (line, fields, _known)) in enumerate(zip(rows, parsed), 1)]
     elif method == "manual":
+        output_columns = ["raw_message", "count", "event_type", "line_number"]
         mapping = json.loads(c.get("classifications", "{}") or "{}")
         if not isinstance(mapping, dict) or any(not isinstance(v, str) for v in mapping.values()):
             raise ValueError("Classifications must map exact raw lines to event-type names.")
@@ -325,6 +362,7 @@ def _parse(node, artifact, context):
                 raise ValueError("No common REGEX was found. Narrow the examples or provide a REGEX.")
             expression = choices[0]["regex"]
         compiled = patterns._compile(expression, "rule")
+        output_columns.extend(compiled.groupindex)
         out = []
         for i, (row, line) in enumerate(zip(rows, lines), 1):
             found = patterns._run(compiled.fullmatch, line.strip())
@@ -343,12 +381,15 @@ def _parse(node, artifact, context):
     else:
         raise ValueError("Unknown parsing engine.")
     result = _table(out, artifact, source=source, month=month, _raw_rows=rows, parser=method)
+    if not out:
+        result.columns = list(dict.fromkeys(output_columns))
     result.contract = "events"
     return result
 
 
 def _recipe(node, artifact, context):
     c, kind = node["config"], node["kind"]
+    metadata = {}
     frame = pd.DataFrame(artifact.rows, columns=artifact.columns)
     if artifact.matrix is not None and kind in {"aggregate", "transform"}:
         raise ValueError("Aggregate or transform table columns before Build features. Use Filter, Sanity check or Output to preserve a feature matrix.")
@@ -376,6 +417,8 @@ def _recipe(node, artifact, context):
             if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", new) or new != old and new in frame:
                 raise ValueError("The new column name must be valid and unused.")
             frame = frame.rename(columns={old: new})
+            if artifact.meta.get("label_column") == old:
+                metadata["label_column"] = new
     elif kind == "aggregate":
         column = c.get("group_by", "")
         _require(artifact, [column])
@@ -399,7 +442,7 @@ def _recipe(node, artifact, context):
         result = _table(frame, artifact, label_column=column, label_mapping=mapping, unique_labels=sorted(frame[column].astype(str).unique().tolist()))
         result.contract = "labelled_table"
         return result
-    return _table(frame, artifact)
+    return _table(frame, artifact, **metadata)
 
 
 def _train_mask(frame, fraction=0.7):
@@ -413,12 +456,15 @@ def _train_mask(frame, fraction=0.7):
 
 def _preprocess(node, artifact, context):
     from sklearn.feature_extraction.text import HashingVectorizer
-    from sklearn.preprocessing import MinMaxScaler, RobustScaler, StandardScaler
     c = node["config"]
     if artifact.matrix is not None:
         raise ValueError("Apply table preprocessing before Build features; its saved preprocessing bundle already defines the trained feature matrix.")
     op = c.get("operation", "drop_duplicates")
     frame = pd.DataFrame(artifact.rows, columns=artifact.columns)
+    if op in pipeline_preprocessing.SCALE_OPERATIONS | pipeline_preprocessing.ENCODE_OPERATIONS:
+        pipeline_preprocessing.configuration(node["kind"], c)
+        frame, metadata = pipeline_preprocessing.transform(frame, c, op, artifact.meta.get("label_column", ""))
+        return _table(frame, artifact, **metadata)
     columns = _fields(c.get("columns"))
     if columns: _require(artifact, columns)
     if op == "drop_duplicates": frame = frame.drop_duplicates(subset=columns or None)
@@ -467,14 +513,7 @@ def _preprocess(node, artifact, context):
         train = _train_mask(frame)
         if not columns: columns = [col for col in frame if col not in {"__split", label} and (op == "one_hot" or pd.to_numeric(frame[col], errors="coerce").notna().any())]
         if not columns: raise ValueError("Choose columns to preprocess.")
-        if op == "one_hot":
-            # Learn categories on training only, keeping unknown categories as all-zero.
-            for column in columns:
-                categories = frame.loc[train, column].fillna("").astype(str).unique()
-                if len(categories) > 500: raise ValueError("Use hashing for columns with more than 500 categories.")
-                for value in categories: frame[f"{column}__{value}"] = frame[column].fillna("").astype(str).eq(value).astype(int)
-            frame = frame.drop(columns=columns)
-        elif op == "impute":
+        if op == "impute":
             for column in columns:
                 strategy = c.get("strategy", "median")
                 if strategy in {"constant", "most_frequent"}:
@@ -490,14 +529,18 @@ def _preprocess(node, artifact, context):
                 else: raise ValueError("Choose a supported imputation strategy.")
                 if pd.isna(replacement): raise ValueError(f"Training column {column} has no numeric values to impute.")
                 frame[column] = values.fillna(replacement)
-        elif op in {"standard_scale", "robust_scale", "minmax_scale"}:
-            values = frame[columns].apply(pd.to_numeric, errors="coerce")
-            if not np.isfinite(values.to_numpy(float)).all(): raise ValueError("Impute missing or non-numeric values before scaling.")
-            scaler = {"standard_scale": StandardScaler, "robust_scale": RobustScaler, "minmax_scale": MinMaxScaler}[op]()
-            scaler.fit(values.loc[train])
-            frame[columns] = scaler.transform(values)
         else: raise ValueError("Unknown preprocessing operation.")
     return _table(frame, artifact, preprocessing=op, fit_scope="training rows only")
+
+
+def _scale(node, artifact, context):
+    configured = {**node, "config": {**node["config"], "operation": node["config"].get("operation", "minmax_scale")}}
+    return _preprocess(configured, artifact, context)
+
+
+def _encode(node, artifact, context):
+    configured = {**node, "config": {**node["config"], "operation": node["config"].get("operation", "one_hot")}}
+    return _preprocess(configured, artifact, context)
 
 
 def _matrix(artifact, columns, label=""):
@@ -693,7 +736,10 @@ def _sigma(node, artifact, context):
     for hit in result["hits"]:
         for index in hit.events: titles.setdefault(index, set()).add(hit.doc.title)
     rows = [{**row, "sigma_match": bool(titles.get(i)), "sigma_rules": "; ".join(sorted(titles.get(i, [])))} for i, row in enumerate(artifact.rows)]
-    return _table(rows, artifact, sigma_hits=len(titles))
+    result = _table(rows, artifact, sigma_hits=len(titles))
+    if not rows:
+        result.columns = list(dict.fromkeys([*artifact.columns, "sigma_match", "sigma_rules"]))
+    return result
 
 
 def _phase(node, artifact, context):
@@ -753,15 +799,43 @@ def _phase(node, artifact, context):
     raise ValueError("Unknown phase adapter.")
 
 
+def _math(node, artifact, context):
+    if artifact.matrix is not None:
+        raise ValueError("Apply mathematical table transformations before Build features; a saved feature matrix cannot be changed by a table formula.")
+    rows, columns, metadata = pipeline_math.execute(node["config"], artifact.rows, artifact.columns, artifact.meta)
+    return Artifact(rows, columns, "table", metadata)
+
+
+def _window(node, artifact, context):
+    if artifact.matrix is not None:
+        raise ValueError("Apply sliding windows before Build features; table windows cannot alter a saved feature matrix.")
+    rows, columns, metadata = pipeline_windows.execute(node["config"], artifact.rows, artifact.columns, artifact.meta)
+    return Artifact(rows, columns, artifact.contract, metadata)
+
+
+def _table_operation(node, artifact, context):
+    if artifact.matrix is not None:
+        raise ValueError("Apply row operations and summaries before Build features; they cannot alter a saved feature matrix.")
+    rows, columns, metadata = pipeline_tables.execute(node["kind"], node["config"], artifact.rows, artifact.columns, artifact.meta)
+    return Artifact(rows, columns, artifact.contract if node["kind"] == "rows" else "table", metadata)
+
+
+def _statistical(node, inputs, context):
+    rows, meta = pipeline_statistics.execute(node["kind"], node["config"], inputs)
+    return Artifact(rows, ["p_value"], "metrics", meta)
+
+
 REGISTRY = {kind: _source for kind in ("sql", "csv", "api", "database", "raw")}
 REGISTRY.update({kind: _recipe for kind in ("transform", "filter", "aggregate", "check", "labels", "output")})
-REGISTRY.update(parse=_parse, classify=_parse, preprocess=_preprocess, sigma=_sigma, supervised=_supervised, unsupervised=_unsupervised, evaluate=_evaluate)
+REGISTRY.update(parse=_parse, classify=_parse, preprocess=_preprocess, math=_math, scale=_scale, encode=_encode, sigma=_sigma, supervised=_supervised, unsupervised=_unsupervised, evaluate=_evaluate)
+REGISTRY.update(window=_window, rows=_table_operation, summary=_table_operation)
 REGISTRY.update({kind: _phase for kind in ("observations", "features", "detect", "evidence", "report")})
+REGISTRY.update({kind: _statistical for kind in pipeline_statistics.KINDS})
 
 
 def catalog():
     return {"executors": {kind: {"id": f"studio.{kind}", "handler": f"service.pipeline_studio.{handler.__name__}", "input": INPUTS[kind], "output": OUTPUTS[kind]} for kind, handler in REGISTRY.items()},
-            "evaluation": METRICS, "max_rows": MAX_ROWS, "sample_rows": SAMPLE_ROWS}
+            "evaluation": METRICS, "max_rows": MAX_ROWS, "sample_rows": SAMPLE_ROWS, "math_functions": pipeline_math.catalog()}
 
 
 def _save_artifact(folder, node_id, artifact):
@@ -795,33 +869,46 @@ def run(value, mode="sample", storage=None, stop_at="", persist=True, progress=l
     if storage not in {"retained", "memory"}: raise ValueError("Choose retained or memory pipeline storage.")
     run_id, started = uuid.uuid4().hex, time.monotonic()
     folder = RUNS / run_id
-    if persist: folder.mkdir(parents=True)
     nodes = {node["id"]: node for node in flow["nodes"]}
-    incoming = {node_id: next((edge["from"] for edge in flow["edges"] if edge["to"] == node_id), None) for node_id in nodes}
+    incoming = {node_id: [edge["from"] for edge in flow["edges"] if edge["to"] == node_id] for node_id in nodes}
     children = {node_id: [edge["to"] for edge in flow["edges"] if edge["from"] == node_id] for node_id in nodes}
     wanted = set(checked["order"])
     if stop_at:
         if stop_at not in nodes: raise ValueError("Unknown target block.")
         wanted = {stop_at}
-        current = incoming[stop_at]
-        while current: wanted.add(current); current = incoming[current]
+        pending = list(incoming[stop_at])
+        while pending:
+            current = pending.pop()
+            if current not in wanted:
+                wanted.add(current)
+                pending.extend(incoming[current])
+    if persist: folder.mkdir(parents=True)
     artifacts, results, issues, failed, bytes_saved = {}, [], [], set(), 0
     context = {"limit": SAMPLE_ROWS if mode == "sample" else MAX_ROWS, "mode": mode}
     terminal_rows = []
     for node_id in checked["order"]:
         if node_id not in wanted: continue
-        node, parent = nodes[node_id], incoming[node_id]
+        node, parents = nodes[node_id], incoming[node_id]
         progress(node_id, f"Running {node['label']}")
-        if parent in failed:
+        if any(parent in failed for parent in parents):
             failed.add(node_id)
             results.append({"nodeId": node_id, "rows": 0, "columns": [], "sample": [], "status": "skipped", "message": "Upstream block failed.", "executor": f"studio.{node['kind']}", "retained": False})
+            if storage == "memory":
+                for parent in parents:
+                    if all(child not in wanted or any(item["nodeId"] == child for item in results) for child in children[parent]):
+                        artifacts.pop(parent, None)
             continue
         step_started = time.monotonic()
         try:
-            artifact = REGISTRY[node["kind"]](node, artifacts.get(parent), context) if INPUTS[node["kind"]] else REGISTRY[node["kind"]](node, context)
+            if node["kind"] in pipeline_statistics.KINDS:
+                artifact = REGISTRY[node["kind"]](node, {parent: artifacts[parent] for parent in parents}, context)
+            elif parents:
+                artifact = REGISTRY[node["kind"]](node, artifacts[parents[0]], context)
+            else:
+                artifact = REGISTRY[node["kind"]](node, context)
             if len(artifact.rows) > MAX_ROWS: raise ValueError("A block exceeded the 100,000-row local run limit.")
             artifact.contract = checked["contracts"][node_id]
-            retained = persist and (storage == "retained" or parent is None or not children[node_id] or node_id == stop_at)
+            retained = persist and (storage == "retained" or not parents or not children[node_id] or node_id == stop_at)
             if retained: bytes_saved += _save_artifact(folder, node_id, artifact)
             artifacts[node_id] = artifact
             results.append({"nodeId": node_id, "rows": len(artifact.rows), "columns": artifact.columns, "sample": _json(artifact.rows[:20]), "status": "passed",
@@ -836,8 +923,10 @@ def run(value, mode="sample", storage=None, stop_at="", persist=True, progress=l
             issues.append({"severity": "error", "nodeId": node_id, "message": message})
             results.append({"nodeId": node_id, "rows": 0, "columns": [], "sample": [], "status": "failed", "message": message, "executor": f"studio.{node['kind']}", "retained": False})
         # Release full intermediate tables as soon as their last consumer has finished, including branches.
-        if storage == "memory" and parent and all(child == node_id or any(item["nodeId"] == child for item in results) for child in children[parent]):
-            artifacts.pop(parent, None)
+        if storage == "memory":
+            for parent in parents:
+                if all(child not in wanted or any(item["nodeId"] == child for item in results) for child in children[parent]):
+                    artifacts.pop(parent, None)
     result = {"id": run_id, "name": flow["name"], "mode": mode, "storage": storage, "valid": not failed, "issues": issues, "order": [node_id for node_id in checked["order"] if node_id in wanted],
               "results": results, "rows": _json(terminal_rows), "seconds": round(time.monotonic() - started, 3), "bytes_saved": bytes_saved,
               "created_at": datetime.now(timezone.utc).isoformat()}

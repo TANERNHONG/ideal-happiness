@@ -21,6 +21,7 @@ import { renderModels } from "./tabs/models";
 import { renderPatterns } from "./tabs/patterns";
 import { renderPipelines } from "./tabs/pipelines";
 import { renderProfiles } from "./tabs/profiles";
+import { renderRandom } from "./tabs/random";
 import { renderReview } from "./tabs/review";
 import { renderSettings } from "./tabs/settings";
 import { renderSigma } from "./tabs/sigma";
@@ -39,6 +40,7 @@ const UPLOAD: Tab = { id: "upload", render: renderUpload };      // one upload: 
 const TABS: Tab[] = [
   { id: "dashboard", render: renderDashboard },
   { id: "pipelines", render: renderPipelines },
+  { id: "random", render: renderRandom },
   { id: "datasets", render: renderDatasets },
   { id: "patterns", render: renderPatterns },
   { id: "models", render: renderModels },
@@ -53,16 +55,15 @@ const TABS: Tab[] = [
   { id: "docs", render: renderDocs },
   { id: "settings", render: renderSettings },
 ];
-// Advanced mode's menu: overview; visual development; the existing preparation and detection pages; investigation,
-// reporting and console settings. Pipeline Studio grows alongside Prepare and Detect while its execution engine is built.
+// Advanced mode's menu: overview; visual development; investigation, reporting and console settings. Pipeline Studio
+// now prepares and detects, so the former Prepare and Detect pages sit last, under Legacy, until they are retired.
 const GROUPS: { id: string; tabs: string[] }[] = [
   { id: "overview", tabs: ["dashboard"] },
-  { id: "develop", tabs: ["pipelines"] },
-  { id: "prepare", tabs: ["datasets", "patterns", "models"] },
-  { id: "detect", tabs: ["analyze", "sigma"] },
+  { id: "develop", tabs: ["pipelines", "random"] },
   { id: "investigate", tabs: ["review", "audit", "explain", "profiles", "data"] },
   { id: "report", tabs: ["reports"] },
   { id: "console", tabs: ["docs", "settings"] },
+  { id: "legacy", tabs: ["datasets", "patterns", "models", "analyze", "sigma"] },
 ];
 const COLLAPSE_KEY = "huh.sidebar.collapsed";
 const app = document.getElementById("app")!;

@@ -200,7 +200,7 @@ label.field > :not(span) { color: var(--text); }
 .set-row > .pills { flex: 1 1 0; min-width: 0; justify-content: flex-end; }
 .set-sub { flex-basis: 100%; justify-content: flex-end; gap: 6px; }
 input[type="text"], input[type="password"], input[type="month"], input[type="date"], input[type="search"], input:not([type]), select, textarea,
-.settings-column input[type="number"] {
+.settings-column input[type="number"], .rd-form input[type="number"] {
   background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r); padding: 9px 12px; }
 input:focus, select:focus, textarea:focus { border-color: var(--brand); outline: none; }
 textarea { width: 100%; resize: vertical; font-family: var(--font-mono); font-size: 0.82rem; }
