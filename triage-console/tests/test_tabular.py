@@ -27,7 +27,7 @@ AUTH = [
     "Jul 14 16:20:44 host-a sshd[27857]: [ID 800047 auth.info] Connection closed by 192.0.2.17 port 50123 [preauth]",
     "Jul 14 16:33:08 host-a su: [ID 366847 auth.notice] 'su root' succeeded for root on /dev/pts/2",
 ]
-IPF = "Nov 27 10:15:44 host-c ipmon[172]: [ID 702911 local0.warning] 10:15:43.941525 e1000g0 @0:2 b 192.0.2.111,49758 -> 192.0.2.255,161 PR udp len 20 69 IN"
+IPF = "Nov 18 16:42:51 host-c ipmon[4021]: [ID 702911 local0.warning] 16:42:50.618342 e1000g0 @0:2 b 192.0.2.111,53190 -> 192.0.2.255,161 PR udp len 20 71 IN"
 
 
 def table(header: list[str], rows: list[list[str]], delimiter: str = ",") -> str:

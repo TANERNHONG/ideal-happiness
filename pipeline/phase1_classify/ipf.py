@@ -12,8 +12,8 @@ because Phase 2 uses "file present and empty" as evidence of a quiet baseline.
 A line looks like (the "/var/log/ipflog.22:" prefix comes from the collection
 script and is optional):
 
-    /var/log/ipflog.22:Nov 30 03:13:03 server-k ipmon[172]: [ID 702911 local0.warning]
-        03:13:03.560605 e1000g0 @0:1 b 10.200.2.29,40781 -> 10.200.2.26,9711 PR tcp len 20 60 -S IN
+    /var/log/ipflog.3:Nov 12 21:47:09 server-k ipmon[4021]: [ID 702911 local0.warning]
+        21:47:08.204117 e1000g0 @0:1 b 10.200.9.14,51622 -> 10.200.9.20,8443 PR tcp len 20 60 -S IN
 
 Fields after the syslog header: packet time, optional repeat count ("2x" means
 ipmon folded two identical packets into one line), interface, @group:rule,
@@ -129,7 +129,7 @@ def event_id(month, source_file, line_number, raw):
 
 
 def split_endpoint(text):
-    """'10.200.2.29,40781' -> ('10.200.2.29', '40781'); ICMP has no port."""
+    """'10.200.9.14,51622' -> ('10.200.9.14', '51622'); ICMP has no port."""
     address, _, port = text.partition(",")
     return address, port
 

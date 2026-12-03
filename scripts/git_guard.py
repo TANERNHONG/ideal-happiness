@@ -3,8 +3,10 @@
     python scripts/git_guard.py setup         once per clone: the hooks, the name filter and the identifier list
     python scripts/git_guard.py identifiers   hashes every server, address and account in Phase 4h's entity lists
                                               (data/phase4_detection/<source>/profiles/profiles.sqlite), every
-                                              server, agent and address in Phase 1's tables, each internal /24 and
-                                              the log archives' file and folder names into .git/identifier_hashes.json
+                                              server, agent and address in Phase 1's tables, each internal /24, the
+                                              log archives' file and folder names, and the accounts, people,
+                                              addresses, IDs, devices and domains in the Azure tables, the Windows
+                                              export, the event log and the site lists into .git/identifier_hashes.json
     python scripts/git_guard.py scan          the identifier check over every file git would hold now
     python scripts/git_guard.py pre-commit    staged files: refused paths, then identifiers (when the list exists)
     python scripts/git_guard.py pre-push      every file in the commits being pushed, then scripts/check.py; refuses
@@ -20,6 +22,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import hashlib
+import ipaddress
 import json
 import re
 import secrets
@@ -67,6 +70,12 @@ SKIP_IPS = {"0.0.0.0", "255.255.255.255", "127.0.0.1"}
 FILTER = "huh-names"
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]*[A-Za-z0-9]|[A-Za-z0-9]")
 SUBNET_TOKEN = re.compile(r"(\d{1,3}\.\d{1,3}\.\d{1,3})(\.(?:x|X|0))?")
+GUID = re.compile(r"(?<![0-9A-Fa-f-])[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![0-9A-Fa-f-])")
+HEX40 = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{40}(?![0-9A-Fa-f])")          # Defender's device IDs
+SID = re.compile(r"(?<![\w-])(S-1-5-21-\d+-\d+-\d+)(-\d+)?(?![\w-])", re.I)    # an AD domain's SID, then the RID
+EMAIL = re.compile(r"(?<![\w.'+-])[A-Za-z0-9][\w.'+-]*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+IPV6 = re.compile(r"(?<![0-9A-Za-z:._-])(?=[0-9A-Fa-f:]*:[0-9A-Fa-f]*:)[0-9A-Fa-f:]{2,39}(?:\.\d{1,3}){0,3}(?![0-9A-Za-z:_-])")
+PHRASE_GAP = re.compile(r"[\s,'’.]{1,3}")                              # between the words of a name: "Tan, Wei"
 PSEUDONYM = re.compile(r"\b(?:srv|acct|id)-\d{2,}\b|(?<![\d.])198\.1[89]\.\d{1,3}\.\d{1,3}(?![\d.])")
 
 
@@ -216,6 +225,418 @@ def _subnet(value: str):
     return None
 
 
+# --- identifiers in the other data: Azure, the Windows export, the event log and the site lists -------------------
+# Only values that name somebody or something at the site are hashed. What the processing rules refer to (app IDs and
+# names, URLs and the sites they visit, ASNs, event codes, the event log's equipment codes) is left alone, and so are
+# built-in Windows accounts, ordinary words and the repository's made-up ranges.
+
+NOT_DATA_NETS = [ipaddress.ip_network(net) for net in (
+    "192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32",    # documentation: made-up examples
+    "198.18.0.0/15",                                                        # the name filter's pseudonyms
+    "10.200.0.0/16",                                                        # made-up internal addresses in the docs
+    "169.254.0.0/16")]                                                      # link-local, e.g. the cloud metadata address
+PUBLIC_RESOLVERS = {"8.8.8.8", "8.8.4.4", "1.1.1.1", "1.0.0.1", "9.9.9.9", "149.112.112.112", "208.67.222.222",
+                    "208.67.220.220", "4.2.2.2", "2001:4860:4860::8888", "2001:4860:4860::8844", "2606:4700:4700::1111",
+                    "2606:4700:4700::1001"}
+WELL_KNOWN_GUIDS = {"00000000-0000-0000-0000-000000000000",
+                    "f8cdef31-a31e-4b4a-93e4-5f571e91255a",     # Microsoft's own tenants, in every tenant's sign-ins
+                    "72f988bf-86f1-41af-91ab-2d7cd011db47", "9188040d-6c67-4c5b-b112-36a304b66dad"}
+PUBLIC_DOMAINS = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com",
+                  "icloud.com", "me.com", "microsoft.com", "onmicrosoft.com", "google.com", "apple.com", "amazon.com"}
+SUFFIX_LABELS = {"com", "net", "org", "gov", "edu", "mil", "int", "co", "ac", "sg", "my", "uk", "au", "in", "io",
+                 "local", "lan", "internal", "localdomain", "test", "example", "invalid", "localhost"}
+WINDOWS_BUILTIN = {
+    "system", "localsystem", "local service", "localservice", "network service", "networkservice", "anonymous logon",
+    "anonymous", "nt authority", "authority", "builtin", "nt service", "window manager", "font driver host",
+    "workgroup", "defaultaccount", "wdagutilityaccount", "krbtgt", "iusr", "everyone", "authenticated users",
+    "domain admins", "domain users", "domain computers", "domain controllers", "enterprise admins", "schema admins",
+    "administrators", "guests", "remote desktop users", "backup operators", "account operators", "server operators",
+    "print operators", "n/a", "security", "microsoft", "windows"}
+BUILTIN_NAME = re.compile(r"^(?:dwm|umfd)-\d+$|^s-1-\d|^0x[0-9a-f]+$")   # session accounts (DWM-1), SIDs, status codes
+FILE_NAME = re.compile(r"(?i)\.(?:exe|dll|sys|msc|cpl|bat|cmd|ps1|psm1|vbs|jse?|wsf|hta|scr|msi|lnk|tmp|log|txt|ini|inf"
+                       r"|cab|drv|ocx|py|sh)$")                     # a program or file that the data names in a field
+# The processing rules: their words are how the data is read, not data (the event log's code lists, the reference
+# tables, the source rules' settings, the Sigma rules)
+RULE_FILES = ("pipeline/source_rules/rule_settings.json", "pipeline/source_rules/*.csv", "pipeline/phase1_classify/*.csv",
+              "pipeline/phase1_classify/event_log_parser.py", "pipeline/phase1_classify/event_log_devices.py",
+              "triage-console/service/sigma_rules/*.yml")
+NOT_PEOPLE = {
+    "microsoft", "azure", "office", "windows", "teams", "exchange", "sharepoint", "outlook", "onedrive", "intune",
+    "defender", "graph", "service", "services", "account", "accounts", "admin", "administrator", "test", "testing",
+    "sync", "room", "meeting", "desk", "team", "support", "system", "mailbox", "shared", "noreply", "scanner",
+    "printer", "conference", "helpdesk", "app", "application", "bot", "api", "portal", "group", "user", "guest",
+    "temp", "training", "vendor", "kiosk", "generic", "common", "default", "operator", "monitor"}
+
+
+def common_words() -> set[str]:
+    """Ordinary words (the console's word list): a name that is also one of them would rewrite ordinary text."""
+    path = ROOT / "triage-console" / "service" / "random_words.txt"
+    if not path.is_file():
+        return set()
+    return {word.lower() for word in re.findall(r"[A-Za-z][A-Za-z'-]*", path.read_text(encoding="utf-8"))}
+
+
+def rule_words() -> set[str]:
+    """Every token of the processing rules (RULE_FILES): left alone, as the rules are."""
+    words: set[str] = set()
+    for pattern in RULE_FILES:
+        for path in ROOT.glob(pattern):
+            words.update(token.lower() for token in TOKEN.findall(path.read_text(encoding="utf-8", errors="replace")))
+    return words
+
+
+def _name_ok(value: str, words: set[str]) -> bool:
+    """A name that can be found in text (one token) and is not a word, a built-in account, a SID, a status code, a
+    file name, a domain suffix or too short."""
+    low = value.lower()
+    return (bool(TOKEN.fullmatch(value)) and _keep(value) and low not in words and low not in WINDOWS_BUILTIN
+            and low not in SUFFIX_LABELS and not BUILTIN_NAME.match(low) and not FILE_NAME.search(low)
+            and not IPV4.fullmatch(value) and not GUID.fullmatch(value))
+
+
+def _login_ok(value: str, words: set[str]) -> bool:
+    """An account name worth hashing on its own: a name, and not letters alone. 'shannon' or 'georgia' is a word in
+    ordinary text (Shannon entropy, the Georgia font) as often as a login; the full address, a login with a digit or
+    a dot (jtan01, john.tan) and the person's full name are still found."""
+    return _name_ok(value, words) and not value.isalpha()
+
+
+def _domain_ok(domain: str) -> bool:
+    """A domain that names somebody: not a public mail or cloud provider, not only suffixes, not an example."""
+    labels = domain.lower().split(".")
+    return (domain.lower() not in PUBLIC_DOMAINS and len(labels) >= 2 and bool(TOKEN.fullmatch(domain))
+            and any(label not in SUFFIX_LABELS for label in labels) and "example" not in labels)
+
+
+def _ipv6(text: str):
+    """The compressed form of an IPv6 address, else None."""
+    try:
+        return ipaddress.IPv6Address(text).compressed
+    except ValueError:
+        return None
+
+
+def _snake(name: str) -> str:
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower()
+
+
+def _route(table: str, column: str):
+    """What a column holds, by its name: 'address', 'sid', 'id', 'email', 'person', 'account', 'domain', 'host',
+    'org_host' (a site that clients asked for, kept only under the site's own domains), 'group', 'resource', 'dn',
+    'logons', or None for a column that holds no identifier or that the rules refer to."""
+    n = _snake(column)
+    if re.match(r"(sender|url|remote_url|file_origin_url|file_origin_referrer|crl_)", n):
+        return None                                          # other people's mail servers and the sites visited
+    if re.search(r"(^|_)ip(v4|v6)?(_address(es)?)?($|_dhcp$|_from_resource_provider$)", n):
+        return "address"
+    if re.search(r"(^|_)(sid|security_id)(_effective)?$", n):
+        return "sid"
+    if n == "logged_on_users":
+        return "logons"
+    if n == "member_name":
+        return "dn"
+    if re.search(r"(user_display_name|account_display_name)$", n):
+        return "person"
+    if re.search(r"(upn|principal_name|email|email_address|sign_in_name|sign_in_identifier|target_resources)$", n):
+        return "email"
+    if re.search(r"(tenant_id|user_id|object_id|device_ids?|aad_device_id|mailbox_guid|subscription_id|user_key"
+                 r"|account_id)$", n) and not re.search(r"(^|_)(app|client|service|owner)(_|$)", n):
+        return "id"
+    if re.search(r"(^|_)(username|user_name|sam_account_name|account_name|service_account)(_effective)?$", n) \
+            or n == "account":
+        return "account"
+    if re.search(r"(^|_)domain(_effective)?$", n) or n == "event_organization_name":
+        return "domain"
+    if n == "group_name":
+        return "group"
+    if (re.search(r"(^|_)resource_id$", n) and not n.startswith("properties_")) \
+            or re.search(r"(resource_name|policy_scope_name)$", n):
+        return "resource"
+    if re.search(r"(^|_)(machine|workstation|computer_name|device_name|hostname|host|target_server_name"
+                 r"|originating_server|machine_group)$", n) or n.endswith("device_detail_display_name"):
+        return "org_host" if ("firewall" in table or "appgateway" in table) and n.startswith("properties") else "host"
+    return None
+
+
+class DataValues:
+    """Identifiers found in the data, each in the forms it is written in: value (lower case) -> kind, and names of
+    people as phrases of two to four words."""
+
+    def __init__(self, words: set[str]):
+        self.words = words
+        self.values: dict[str, str] = {}
+        self.phrases: dict[str, str] = {}
+        self.org_hosts: set[str] = set()
+        self.in_made_up_range = 0
+
+    def add(self, value: str, kind: str) -> None:
+        self.values.setdefault(value.lower(), kind)
+
+    def take(self, route: str, value: str) -> None:
+        value = str(value).strip()
+        if not value or value.lower() in {"-", "null", "none", "nan", "[]", "{}"}:
+            return
+        if route == "org_host":
+            self.org_hosts.add(value.lower())
+            return
+        getattr(self, route)(value)
+
+    def address(self, text: str) -> None:
+        for value in IPV4.findall(text):
+            self._address(value)
+        for match in IPV6.finditer(text):
+            value = _ipv6(match.group())
+            if value:
+                self._address(value)
+
+    def _address(self, value: str) -> None:
+        try:
+            ip = ipaddress.ip_address(value)
+        except ValueError:
+            return
+        if any(ip in net for net in NOT_DATA_NETS if net.version == ip.version):
+            self.in_made_up_range += ip in NOT_DATA_NETS[5]            # a real address among the docs' made-up ones
+            return
+        if value in PUBLIC_RESOLVERS or ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_reserved \
+                or value in SKIP_IPS or value.endswith(".255"):
+            return
+        self.add(ip.compressed, "source_ip")
+        subnet = _subnet(value)
+        if subnet:
+            self.add(subnet, "subnet")
+
+    def id(self, text: str) -> None:
+        for value in GUID.findall(text):
+            if value.lower() not in WELL_KNOWN_GUIDS:
+                self.add(value, "id")
+        for value in HEX40.findall(text):
+            self.add(value, "id")
+        self.email(text)
+        self.sid(text)
+        if TOKEN.fullmatch(text) and len(text) >= 8 and any(c.isdigit() for c in text) and _keep(text) \
+                and not GUID.fullmatch(text) and not BUILTIN_NAME.match(text.lower()):
+            self.add(text, "id")                                       # a user key (PUID) and the like
+
+    def sid(self, text: str) -> None:
+        for match in SID.finditer(text):
+            self.add(match.group(1), "domain")                         # the domain's SID
+            if match.group(2):
+                self.add(match.group(1) + match.group(2), "username")
+
+    def email(self, text: str) -> None:
+        if "@" not in text:
+            return
+        if "#ext#" in text.lower():                # a guest: <their address, @ written as _>#EXT#@<this tenant>
+            for match in re.finditer(r"(?i)(?<![\w.'+-])([\w.'+-]+)#ext#@", text):
+                user, _, home = match.group(1).rpartition("_")
+                if user and "." in home:
+                    self._email(f"{user}@{home}")
+            text = re.sub(r"(?i)#ext#", "", text)
+        for match in EMAIL.finditer(text):
+            self._email(match.group())
+
+    def _email(self, address: str) -> None:
+        address = address.lower().strip(".")
+        local, _, domain = address.partition("@")
+        self.add(address, "username")
+        if _login_ok(local, self.words):
+            self.add(local, "username")
+        if _domain_ok(domain):
+            self.add(domain, "domain")
+
+    def person(self, text: str) -> None:
+        if "@" in text:
+            self.email(text)
+            return
+        if text.strip().lower() in WINDOWS_BUILTIN:
+            return
+        tokens = TOKEN.findall(re.sub(r"[(\[{<].*?[)\]}>]", " ", text))
+        if len(tokens) == 1:
+            if any(c.isdigit() for c in tokens[0]) and _login_ok(tokens[0], self.words):
+                self.add(tokens[0], "username")                        # a login used as a display name: jtan01
+            return
+        if len(tokens) < 2:
+            return
+        lows = [token.lower() for token in (tokens if len(tokens) <= 4 else tokens[:3])]
+        if any(token in NOT_PEOPLE or token.isdigit() for token in lows):
+            return
+        if any(len(token) >= 3 and token not in self.words and token not in COMMON for token in lows):
+            self.phrases.setdefault(" ".join(lows), "username")
+
+    def account(self, text: str) -> None:
+        if "@" in text:
+            self.email(text)
+            return
+        if text.strip().lower() in WINDOWS_BUILTIN:
+            return
+        if "\\" in text:
+            domain, _, text = text.rpartition("\\")
+            self.domain(domain)
+        if " " in text.strip():
+            self.person(text)
+        elif text.endswith("$"):
+            self.host(text)                                            # a computer's account
+        elif _login_ok(text, self.words):
+            self.add(text, "username")
+
+    def domain(self, text: str) -> None:
+        text = text.strip().strip(".")
+        if not text or text.lower() in WINDOWS_BUILTIN:
+            return
+        if "." in text:
+            if _domain_ok(text):
+                self.add(text, "domain")
+        elif _name_ok(text, self.words):
+            self.add(text, "domain")
+
+    def host(self, text: str) -> None:
+        """A computer's name, or a list of them (a, b; c). Device descriptions ('Generic USB Hub') and device paths
+        (\\Device\\HarddiskVolume3) are not names."""
+        for part in re.split(r"[,;]+", text):
+            part = part.strip()
+            if not part or re.search(r"\s", part) or any(c in part for c in "*?[]^"):
+                continue
+            if part.count("\\") == 1 and not part.startswith("\\"):
+                domain, _, part = part.partition("\\")                 # DOMAIN\HOST
+                self.domain(domain)
+            elif "\\" in part or "/" in part:
+                continue
+            if re.fullmatch(r"[^:]+:\d{1,5}", part):
+                part = part.rsplit(":", 1)[0]                          # host:port
+            part = part.rstrip("$").strip(".")
+            if not part:
+                continue
+            if IPV4.fullmatch(part) or _ipv6(part):
+                self.address(part)
+                continue
+            label, _, rest = part.partition(".")
+            if rest and TOKEN.fullmatch(part) and _domain_ok(rest):
+                self.add(part, "server")                               # host.domain whole
+                self.add(rest, "domain")
+            if _name_ok(label, self.words):
+                self.add(label, "server")
+
+    def group(self, text: str) -> None:
+        if _name_ok(text, self.words):
+            self.add(text, "group")
+
+    def resource(self, text: str) -> None:
+        for value in GUID.findall(text):
+            if value.lower() not in WELL_KNOWN_GUIDS:
+                self.add(value, "id")                                  # the subscription
+        segments = [s for s in re.split(r"[/:]", text) if s]
+        lower = [s.lower() for s in segments]
+        names = [segments[i + 1] for i, s in enumerate(lower[:-1]) if s == "resourcegroups"]
+        if "providers" in lower:
+            names += segments[lower.index("providers") + 3::2]         # the name after each resource type
+        elif "/" not in text and ":" not in text:
+            names.append(text)
+        for name in names:
+            if _name_ok(name, self.words):
+                self.add(name, "server")
+
+    def dn(self, text: str) -> None:
+        common = re.search(r"(?i)\bCN=((?:\\,|[^,])+)", text)
+        if common:
+            self.person(common.group(1).replace("\\,", ","))
+        parts = re.findall(r"(?i)\bDC=([^,]+)", text)
+        if len(parts) >= 2:
+            self.domain(".".join(parts))
+
+    def logons(self, text: str) -> None:
+        for name in re.findall(r'"UserName"\s*:\s*"([^"]+)"', text):
+            self.account(name)
+        for name in re.findall(r'"DomainName"\s*:\s*"([^"]+)"', text):
+            self.domain(name)
+        self.sid(text)
+
+    def finish(self) -> None:
+        """The sites clients asked the gateway for, kept only under the site's own domains (anyone can send any
+        Host header, so the rest is not the site's)."""
+        own = {value for value, kind in self.values.items() if kind == "domain" and "." in value}
+        for host in self.org_hosts:
+            name = re.sub(r":\d{1,5}$", "", host)
+            if any(name == domain or name.endswith("." + domain) for domain in own):
+                self.host(host)
+
+
+def _parquet_columns(path: Path, table: str):
+    """(column, route, distinct values) for every column of a Parquet table that holds identifiers."""
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
+    handle = pq.ParquetFile(path)
+    routes = {name: _route(table, name) for name in handle.schema_arrow.names}
+    names = [name for name, route in routes.items() if route]
+    distinct: dict[str, set] = {name: set() for name in names}
+    if names:
+        for batch in handle.iter_batches(columns=names, batch_size=262_144):
+            for name, column in zip(batch.schema.names, batch.columns):
+                if pa.types.is_list(column.type) or pa.types.is_large_list(column.type):
+                    column = pc.list_flatten(column)
+                if pa.types.is_dictionary(column.type):
+                    column = column.dictionary_decode()
+                if pa.types.is_string(column.type) or pa.types.is_large_string(column.type):
+                    distinct[name].update(v for v in pc.unique(column).to_pylist() if v)
+    return [(name, routes[name], distinct[name]) for name in names]
+
+
+def data_tables(data: Path) -> list[tuple[str, Path]]:
+    """(table, file) for the data beyond the four log sources: the Azure tables (compiled and as first exported),
+    the Windows export (or its Phase 1 tables) and the event log's Phase 1 tables."""
+    tables = [(path.parent.name, path) for path in sorted((data / "data-azure").glob("*/events.parquet"))]
+    tables += [(path.stem, path) for path in sorted((data / "data-azure-legacy").glob("*.parquet"))]
+    windows = sorted((data / "phase0_raw" / "box_all_win").glob("*.parquet"))
+    tables += [("box_all_win", path) for path in windows] or \
+        [("win", path) for path in sorted((data / "phase1_classify" / "win" / "events").rglob("*.parquet"))]
+    tables += [("event_log", path) for path in sorted((data / "phase1_classify" / "event_log").glob("event_log_events_*.parquet"))]
+    return tables
+
+
+def site_list_values(found: DataValues) -> int:
+    """Addresses and hosts in the analysts' site lists (pipeline/phase9_llm_triage/site/*.csv but the holidays)."""
+    import csv
+    count = 0
+    for path in sorted((ROOT / "pipeline" / "phase9_llm_triage" / "site").glob("*.csv")):
+        if path.name == "public_holidays.csv":
+            continue
+        with path.open(encoding="utf-8", newline="") as handle:
+            for row in csv.DictReader(handle):
+                count += 1
+                for column, cell in row.items():
+                    cell = ",".join(c for c in cell if c) if isinstance(cell, list) else cell   # cells past the header
+                    if not cell:
+                        continue
+                    found.address(cell)
+                    if column is None or column.strip().lower() in {"match", "host", "hosts", "server", "name", "source",
+                                                                    "destination"}:
+                        found.host(cell)
+    return count
+
+
+def data_values(data: Path, words: set[str]) -> DataValues:
+    found = DataValues(words)
+    for table, path in data_tables(data):
+        before = len(found.values) + len(found.phrases)
+        columns = _parquet_columns(path, table)
+        for _, route, values in columns:
+            for value in values:
+                found.take(route, value)
+        LOGGER.info(f"{table} ({path.name}): {len(columns)} identifier columns, "
+                    f"{len(found.values) + len(found.phrases) - before:,} new values")
+    rows = site_list_values(found)
+    found.finish()
+    kinds: dict[str, int] = {}
+    for kind in found.values.values():
+        kinds[kind] = kinds.get(kind, 0) + 1
+    LOGGER.info(f"Site lists: {rows:,} rows. Data values: {len(found.values):,} "
+                f"({', '.join(f'{k} {n:,}' for k, n in sorted(kinds.items()))}) and {len(found.phrases):,} names of people")
+    if found.in_made_up_range:
+        LOGGER.warning(f"{found.in_made_up_range:,} real addresses are in 10.200.0.0/16, the docs' made-up range: "
+                       "they are not hashed; choose another made-up range")
+    return found
+
+
 def build_identifiers(data: Path) -> int:
     key = secrets.token_hex(16)
     previous = hash_file()
@@ -236,7 +657,7 @@ def build_identifiers(data: Path) -> int:
         kept = 0
         for kind, entity in rows:
             for value in _values(entity):
-                if _keep(value) and value.lower() not in words:
+                if _keep(value) and value.lower() not in words and value.lower() not in SUFFIX_LABELS:
                     hashes.setdefault(_digest(key, value), str(kind))
                     kept += 1
                 subnet = _subnet(value)
@@ -251,11 +672,17 @@ def build_identifiers(data: Path) -> int:
         if _keep(word) and word.lower() not in words:
             hashes.setdefault(_digest(key, word), "site")
     LOGGER.info(f"Log archives: {len(hosts):,} servers, {len(site):,} words in the site's name")
+    found = data_values(data, words | common_words() | rule_words())
+    for value, kind in found.values.items():
+        hashes.setdefault(_digest(key, value), kind)
+    for phrase, kind in found.phrases.items():
+        hashes.setdefault(_digest(key, phrase), kind)
+    firsts = sorted({_digest(key, phrase.split(" ")[0]) for phrase in found.phrases})   # where a name can start
     if not hashes:
         LOGGER.error("No identifiers found: run Phase 4h first")
         return 1
     target = hash_file()
-    target.write_text(json.dumps({"key": key, "hashes": hashes}), encoding="utf-8")
+    target.write_text(json.dumps({"key": key, "hashes": hashes, "firsts": firsts}), encoding="utf-8")
     LOGGER.info(f"Identifier list written: {len(hashes):,} hashed values in {target.relative_to(ROOT).as_posix()}")
     return 0
 
@@ -266,7 +693,9 @@ class Identifiers:
         self.ready = path.is_file()
         data = json.loads(path.read_text(encoding="utf-8")) if self.ready else {"key": "", "hashes": {}}
         self.key, self.hashes = data["key"], data["hashes"]
+        self.firsts = set(data.get("firsts", []))       # digests of the first word of each person's name
         self._seen: dict[str, str | None] = {}
+        self._first_seen: dict[str, bool] = {}
 
     def kind(self, value: str):
         if value not in self._seen:
@@ -274,20 +703,71 @@ class Identifiers:
         return self._seen[value]
 
     def spans(self, text: str):
-        """(start, end, kind) of every identifier in text: a whole token (a name, an address, a dotted account), or a
-        part of a dotted one (server.domain, user@server)."""
-        for match in TOKEN.finditer(text):
+        """(start, end, kind) of every identifier in text, in order and without overlaps: a whole token (a name, an
+        address, a dotted account), a part of a dotted one (server.domain, user@server), an internal /24 written as a
+        range, a domain's SID, an email address, an IPv6 address, or a person's name of two to four words."""
+        tokens = list(TOKEN.finditer(text))
+        found = list(self._token_spans(text, tokens))
+        if self.ready:
+            found += self._email_spans(text) + self._ipv6_spans(text) + self._phrase_spans(text, tokens)
+        found.sort(key=lambda span: (span[0], span[0] - span[1]))      # the longest first where two start together
+        last = -1
+        for start, end, kind in found:
+            if start >= last:
+                yield start, end, kind
+                last = end
+
+    def _token_spans(self, text: str, tokens):
+        for match in tokens:
             token = match.group()
             kind = self.kind(token)
             if kind and kind != "subnet":                # a bare a.b.c is a version as often as a network
                 yield match.start(), match.end(), kind
             elif (subnet := self._subnet(text, match)):
                 yield match.start(), match.start() + len(subnet), "subnet"
+            elif (sid := SID.fullmatch(token)) and self.kind(sid.group(1)):
+                yield match.start(), match.end(), self.kind(sid.group(1))     # any account of a known domain
             elif "." in token or "@" in token:
                 for part in re.finditer(r"[^.@]+", token):
                     kind = self.kind(part.group())
                     if kind:
                         yield match.start() + part.start(), match.start() + part.end(), kind
+
+    def _email_spans(self, text: str) -> list:
+        """Whole addresses, including those a token cannot hold (first_last@domain)."""
+        return [(m.start(), m.end(), kind) for m in EMAIL.finditer(text) if (kind := self.kind(m.group()))]
+
+    def _ipv6_spans(self, text: str) -> list:
+        out = []
+        for match in IPV6.finditer(text):
+            value = _ipv6(match.group())
+            if value and (kind := self.kind(value)):
+                out.append((match.start(), match.end(), kind))
+        return out
+
+    def _phrase_spans(self, text: str, tokens) -> list:
+        """People's names: two to four words in a row, apart only by spaces, a comma or a full stop."""
+        out = []
+        if not self.firsts:
+            return out
+        for i, match in enumerate(tokens):
+            if not self._starts_name(match.group()):
+                continue
+            for size in (4, 3, 2):
+                j = i + size - 1
+                if j >= len(tokens) or not all(PHRASE_GAP.fullmatch(text[tokens[k].end():tokens[k + 1].start()])
+                                               for k in range(i, j)):
+                    continue
+                kind = self.kind(" ".join(t.group() for t in tokens[i:j + 1]))
+                if kind:
+                    out.append((match.start(), tokens[j].end(), kind))
+                    break
+        return out
+
+    def _starts_name(self, token: str) -> bool:
+        if token not in self._first_seen:
+            self._first_seen[token] = _digest(self.key, token) in self.firsts
+        return self._first_seen[token]
 
     def _subnet(self, text: str, match):
         """An internal /24 written as a range (10.1.2.x, 10.1.2.0/24, 10.1.2.*): its 'a.b.c', else None.

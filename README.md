@@ -54,7 +54,7 @@ know what each log records and what an attack would look like in it.
 | **auth** (`authlog_*.txt`) | The Unix/Solaris authentication log. Every login, logout, `su` (switch to root) and failed password on a server. | `Accepted publickey for backup from 10.1.2.3 port 51234 ssh2` | Many failed passwords (password guessing, "brute force"). A login from a new address or at an unusual hour. A user becoming root who normally does not. |
 | **ossec** (`osseclog_*.txt`) | OSSEC is a security agent on each server. It checks files for changes (*syscheck*) and looks for rootkits (*rootcheck*). This is the agent's **own** log, not its alerts: it records the agent starting, connecting to its manager, and running scans. | `ossec-agentd: INFO: Trying to connect to server (server-m/...:1514)` | The agent stopping, restarting or losing its manager, which is what an intruder switching off monitoring looks like. Scans that start but never finish. |
 | **pf** (`pflog_*.txt`) | The PF firewall's log of packets it **blocked**. | `block in on net2: 172.16.10.19.60022 > 172.16.10.11.22: Flags [S]` | One address knocking on many ports ("port scan"), repeated attempts on admin ports such as SSH (22), or floods. |
-| **ipf** (`ipflog_server-k*`) | The IPFilter firewall log of the one server (server-k) that runs IPFilter instead of PF. It is **empty in normal operation**. | `@0:1 b 10.200.2.29,40781 -> 10.200.2.26,9711 PR tcp len 20 60 -S IN` | Any line at all. The question is what the traffic was and whether a change explains it. |
+| **ipf** (`ipflog_server-k*`) | The IPFilter firewall log of the one server (server-k) that runs IPFilter instead of PF. It is **empty in normal operation**. | `@0:1 b 10.200.9.14,51622 -> 10.200.9.20,8443 PR tcp len 20 60 -S IN` | Any line at all. The question is what the traffic was and whether a change explains it. |
 
 Each source needs its own parsing and its own notion of a "session", so
 Phases 1 and 2 are written per source. Everything after follows one recipe for
@@ -717,12 +717,22 @@ Every number above describes the alerts raised. These say how good they are, and
   database, pickle, array or model file), the site lists (`site/*.csv` but the public holidays), findings
   (`HYPOTHESIS_REGISTER.md`, `PRESENTATION_PREP.md`), console screenshots, release archives and secrets. A commit
   that holds one is refused, even with `git add -f`.
-- **Real names become pseudonyms in git.** The name filter (`.gitattributes`) turns every account Phase 4h has seen,
-  every server, OSSEC agent and address in Phase 4h's lists and Phase 1's tables, each internal /24 written as a range
-  (`a.b.c.x`, `a.b.c.0/24`) and the site's name from the archives into a stable pseudonym (`srv-07`, `acct-03`, an
-  address in 198.18.0.0/15) as a file enters git, and back as git writes it out. Your files read as before; a clone
-  without the key in `.git/` shows only pseudonyms. Rebuild the list after a new Phase 1 or 4h run:
-  `python scripts/git_guard.py identifiers`.
+- **Real names become pseudonyms in git.** The name filter (`.gitattributes`) turns everything in the data that names
+  somebody or something at the site into a stable pseudonym (`srv-07`, `acct-03`, `id-05`, an address in
+  198.18.0.0/15) as a file enters git, and back as git writes it out:
+  - the logs: every account Phase 4h has seen, every server, OSSEC agent and address in Phase 4h's lists and Phase 1's
+    tables, each internal /24 written as a range (`a.b.c.x`, `a.b.c.0/24`) and the site's name from the archives;
+  - Azure: accounts and email addresses, people's names, client, device and internal addresses (IPv4 and IPv6),
+    tenant, user, device and subscription IDs, device names, resource groups, and the site's own domains;
+  - the Windows export: accounts, AD domains and their SIDs, computers, addresses, groups and the people in member names;
+  - the event log's operator names and the site lists' hosts and addresses.
+
+  The processing rules stay as they are: app IDs and names, URLs and the sites they visit, ASNs, event and status
+  codes, the event log's equipment codes, and every word of the rule files (`RULE_FILES` in `scripts/git_guard.py`).
+  So do built-in Windows accounts and logins made of letters alone, which read as ordinary words (Shannon, Georgia);
+  their full address and the person's full name are still caught. Your files read as before; a clone without the key
+  in `.git/` shows only pseudonyms. Rebuild the list after new data (a Phase 1 or 4h run, compiled Azure downloads, a
+  new Windows export): `python scripts/git_guard.py identifiers` (about two minutes).
 - **The guard works only once it is set up.** A fresh clone has neither the hooks nor the filter:
   `python scripts/git_guard.py setup` (check with `git config core.hooksPath`, which should print `.githooks`).
 - **Examples use made-up names.** Write `server-a`, `user-a`, `Example Site`, `10.200.x.x` or a documentation address

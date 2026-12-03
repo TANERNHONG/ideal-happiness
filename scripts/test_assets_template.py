@@ -23,13 +23,13 @@ class Template(unittest.TestCase):
                 con.execute("CREATE TABLE entities (id INTEGER PRIMARY KEY, entity_type TEXT, entity TEXT)")
                 con.executemany("INSERT INTO entities (entity_type, entity) VALUES (?, ?)",
                                 [("server", "Host-A"), ("server", "host-b"), ("source_ip", "10.20.30.5"), ("source_ip", "10.20.30.9"),
-                                 ("destination_ip", "172.16.40.1"), ("source_ip", "203.0.113.7"), ("username", "staff01")])
+                                 ("destination_ip", "10.200.40.1"), ("source_ip", "203.0.113.7"), ("username", "staff01")])
             out = root / "assets.csv"
             out.write_text("match,zone,role,criticality\nhost-a,OT,SCADA server,high\n", encoding="utf-8")
             assets_template.main(["--data", str(root / "data"), "--out", str(out), "-q"])
             rows = list(csv.DictReader(out.open(encoding="utf-8")))
         self.assertEqual(rows[0], {"match": "host-a", "zone": "OT", "role": "SCADA server", "criticality": "high"})
-        self.assertEqual([r["match"] for r in rows[1:]], ["host-b", "10.20.30.0/24", "172.16.40.0/24"])   # not the documentation one
+        self.assertEqual([r["match"] for r in rows[1:]], ["host-b", "10.20.30.0/24", "10.200.40.0/24"])   # not the documentation one
         self.assertTrue(all(r["zone"] == r["role"] == r["criticality"] == "" for r in rows[1:]))
 
 

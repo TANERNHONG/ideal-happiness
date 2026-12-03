@@ -11,7 +11,7 @@ If it is already running, open **<http://127.0.0.1:8765>**.
 Otherwise, start it in PowerShell:
 
 ```powershell
-cd C:\Users\shawn10\Documents\ideal-happiness\triage-console
+cd $HOME\Documents\ideal-happiness\triage-console
 ..\.venv\Scripts\python.exe -m service
 ```
 
@@ -32,7 +32,7 @@ A source release ZIP excludes `.venv`, `data/` and runtime records.
 Run from the project root; adjust the path if your checkout is elsewhere:
 
 ```powershell
-cd C:\Users\shawn10\Documents\ideal-happiness
+cd $HOME\Documents\ideal-happiness
 .\.venv\Scripts\python.exe -m pip install -r triage-console\requirements.txt
 cd triage-console\web
 npm.cmd ci

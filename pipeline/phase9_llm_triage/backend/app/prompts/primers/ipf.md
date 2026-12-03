@@ -1,6 +1,6 @@
 IPFilter firewall logs from Solaris (written by ipmon), one packet per line:
 
-    /var/log/ipflog.22:Nov 30 03:13:03 server-k ipmon[172]: [ID 702911 local0.warning] 03:13:03.560605 e1000g0 @0:1 b 10.200.2.29,40781 -> 10.200.2.26,9711 PR tcp len 20 60 -S IN
+    /var/log/ipflog.3:Nov 12 21:47:09 server-k ipmon[4021]: [ID 702911 local0.warning] 21:47:08.204117 e1000g0 @0:1 b 10.200.9.14,51622 -> 10.200.9.20,8443 PR tcp len 20 60 -S IN
 
 Fields:
 - An optional collection prefix (the rotated log file the line came from, e.g. /var/log/ipflog.22), then the syslog date and time, the host, ipmon[pid] and the message ID.

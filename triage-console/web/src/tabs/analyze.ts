@@ -32,7 +32,7 @@ const SAMPLES: Record<string, { month: string; host?: string; text: string }> = 
   },
   ipf: {
     month: "2025-11",
-    text: "Nov 27 10:15:44 host-c ipmon[172]: [ID 702911 local0.warning] 10:15:43.941525 e1000g0 @0:2 b 192.0.2.111,49758 -> 192.0.2.255,161 PR udp len 20 69 IN",
+    text: "Nov 18 16:42:51 host-c ipmon[4021]: [ID 702911 local0.warning] 16:42:50.618342 e1000g0 @0:2 b 192.0.2.111,53190 -> 192.0.2.255,161 PR udp len 20 71 IN",
   },
 };
 const STEPS: [string, string][] = [["parse", "Parse"], ["phase1", "Classify"], ["phase2", "Observations"], ["phase3", "Features"],
