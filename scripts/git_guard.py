@@ -2,8 +2,9 @@
 
     python scripts/git_guard.py setup         once per clone: the hooks, the name filter and the identifier list
     python scripts/git_guard.py identifiers   hashes every server, address and account in Phase 4h's entity lists
-                                              (data/phase4_detection/<source>/profiles/profiles.sqlite) and the log
-                                              archives' file names into .git/identifier_hashes.json
+                                              (data/phase4_detection/<source>/profiles/profiles.sqlite), every
+                                              server, agent and address in Phase 1's tables, each internal /24 and
+                                              the log archives' file and folder names into .git/identifier_hashes.json
     python scripts/git_guard.py scan          the identifier check over every file git would hold now
     python scripts/git_guard.py pre-commit    staged files: refused paths, then identifiers (when the list exists)
     python scripts/git_guard.py pre-push      every file in the commits being pushed, then scripts/check.py; refuses
@@ -39,7 +40,8 @@ ZERO = "0" * 40
 
 # Paths that never go into git, whatever .gitignore says (git add -f included): (pattern, reason)
 REFUSED = [
-    ("data/*", "log data"), ("runtime/*", "frozen runtime with data"), ("outdated/*", "old data"),
+    ("data/*", "log data"), ("*data-azure/*", "log data"), ("*data-azure-source/*", "log data"),
+    ("runtime/*", "frozen runtime with data"), ("outdated/*", "old data"),
     ("triage-console/var/*", "console store, caches and reports"), ("versions/*", "release archives"),
     ("*.sqlite", "database"), ("*.sqlite3", "database"), ("*.db", "database"), ("*.pkl", "pickle"),
     ("*.npz", "array cache"), ("*.parquet", "table cache"), ("*.joblib", "model"), ("*.pyc", "compiled Python"),
@@ -64,6 +66,7 @@ SKIP_IPS = {"0.0.0.0", "255.255.255.255", "127.0.0.1"}
 
 FILTER = "huh-names"
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]*[A-Za-z0-9]|[A-Za-z0-9]")
+SUBNET_TOKEN = re.compile(r"(\d{1,3}\.\d{1,3}\.\d{1,3})(\.(?:x|X|0))?")
 PSEUDONYM = re.compile(r"\b(?:srv|acct|id)-\d{2,}\b|(?<![\d.])198\.1[89]\.\d{1,3}\.\d{1,3}(?![\d.])")
 
 
@@ -138,31 +141,79 @@ def vocabulary() -> set[str]:
     return words
 
 
+ARCHIVE_DATE = re.compile(r"^\d{4}-\d{2}\s*")
+LOG_FOLDERS = {"authlog", "pflog", "ipflog", "ossec", "ossec_logs", "osseclogs", "ossec_log", "osseclog"}
+
+
 def archive_hosts(data: Path) -> set[str]:
     """Server names from the log archives' file names (pflog_<server>.txt): the names only, no file is read."""
+    return archive_names(data)[0]
+
+
+def archive_names(data: Path) -> tuple[set[str], set[str]]:
+    """(servers, site words): servers from the members' file names (pflog_<server>.txt), and the words of the
+    archives' and folders' names ('2025-11 <site>.zip', '<site>/pflog/...'), which name the site. No file is read."""
     import zipfile
     from sources import member_host
-    hosts = set()
+    hosts, site = set(), set()
     for archive in sorted((data / "phase0_raw" / "archives").glob("*.zip")):
+        names = [archive.stem]
         try:
             with zipfile.ZipFile(archive) as handle:
-                hosts.update(found[1] for found in map(member_host, handle.namelist()) if found)
+                for member in handle.namelist():
+                    found = member_host(member)
+                    if found:
+                        hosts.add(found[1])
+                    names += member.replace("\\", "/").split("/")[:-1]
         except (OSError, zipfile.BadZipFile):
             LOGGER.warning(f"Unreadable archive skipped: {archive.name}")
-    return hosts
+        for name in names:
+            name = ARCHIVE_DATE.sub("", name).strip()
+            if name.lower() not in LOG_FOLDERS:
+                site.update(re.split(r"[\s_.-]+", name))
+    return hosts, {word for word in site if word}
+
+
+# Phase 1 columns that name a server or an address (OSSEC writes agent names as agent/address)
+PHASE1_COLUMNS = {"source_ip": "source_ip", "destination_ip": "destination_ip", "allowlisted_ip": "source_ip",
+                  "hostname": "server", "host_id": "server", "destination_hostname": "server", "agent_name": "server",
+                  "allowlisted_hostname": "server"}
 
 
 def phase1_entities(data: Path, source: str) -> list[tuple[str, str]]:
-    """(kind, value) for every address and server in a source's Phase 1 files, for a source without Phase 4h."""
-    import pandas as pd
-    wanted = {"source_ip": "source_ip", "destination_ip": "destination_ip", "hostname": "server", "host_id": "server"}
+    """(kind, value) for every address and server in a source's Phase 1 files: a source without Phase 4h, and the
+    servers and agents Phase 4h does not list."""
+    import table_io      # Phase 1's monthly tables may be Parquet (pipeline/shared/table_io.py)
     found: set[tuple[str, str]] = set()
     prefix = {"auth": "authlog", "ossec": "ossec", "pf": "pflog", "ipf": "ipflog"}[source]
-    for path in sorted((data / "phase1_classify" / source).glob(f"classified_{prefix}_events_*.csv")):
-        for chunk in pd.read_csv(path, usecols=lambda c: c in wanted, dtype=str, keep_default_na=False, chunksize=1_000_000):
+    folder = data / "phase1_classify" / source
+    paths = table_io.glob(folder, f"classified_{prefix}_events_*.csv") or table_io.glob(folder, f"{prefix}_events_*.csv")
+    for path in paths:
+        for chunk in table_io.read_csv(path, usecols=lambda c: c in PHASE1_COLUMNS, dtype=str, keep_default_na=False,
+                                       chunksize=1_000_000):
             for column in chunk.columns:
-                found.update((wanted[column], value) for value in chunk[column].unique() if value)
+                found.update((PHASE1_COLUMNS[column], value) for value in chunk[column].unique() if value)
     return sorted(found)
+
+
+def _values(entity: str) -> set[str]:
+    """The forms an entity is written in: whole, each side of agent/address, and each label of host.domain."""
+    entity = str(entity).strip()
+    parts = entity.split("/")
+    values = {entity, *parts}
+    for part in parts:
+        if not IPV4.fullmatch(part.strip()):
+            values.update(part.split("."))
+    return {value.strip() for value in values if value.strip()}
+
+
+def _subnet(value: str):
+    """The /24 of an internal address ('10.1.2' for 10.1.2.3), else None."""
+    if IPV4.fullmatch(value):
+        parts = [int(p) for p in value.split(".")]
+        if parts[0] == 10 or (parts[0] == 172 and 16 <= parts[1] <= 31) or parts[:2] == [192, 168]:
+            return value.rsplit(".", 1)[0]
+    return None
 
 
 def build_identifiers(data: Path) -> int:
@@ -175,24 +226,31 @@ def build_identifiers(data: Path) -> int:
     LOGGER.info(f"Code vocabulary: {len(words):,} words (not identifiers)")
     for source in SOURCES:
         path = data / "phase4_detection" / source / "profiles" / "profiles.sqlite"
+        rows = []
         if path.is_file():
             with closing(sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)) as con:
                 rows = con.execute("SELECT entity_type, entity FROM entities").fetchall()
         else:
-            rows = phase1_entities(data, source)
-            LOGGER.info(f"{source}: no Phase 4h entity list; addresses from Phase 1 instead")
+            LOGGER.info(f"{source}: no Phase 4h entity list; Phase 1's addresses and servers only")
+        rows = list(rows) + phase1_entities(data, source)
         kept = 0
         for kind, entity in rows:
-            for value in {str(entity).strip(), *str(entity).strip().split("/")}:
-                if value and _keep(value) and value.lower() not in words:
+            for value in _values(entity):
+                if _keep(value) and value.lower() not in words:
                     hashes.setdefault(_digest(key, value), str(kind))
                     kept += 1
+                subnet = _subnet(value)
+                if subnet:
+                    hashes.setdefault(_digest(key, subnet), "subnet")
         LOGGER.info(f"{source}: {len(rows):,} entities, {kept:,} kept")
-    hosts = archive_hosts(data)
+    hosts, site = archive_names(data)
     for host in hosts:
         if _keep(host) and host.lower() not in words:
             hashes.setdefault(_digest(key, host), "server")
-    LOGGER.info(f"Log archives: {len(hosts):,} servers")
+    for word in site:
+        if _keep(word) and word.lower() not in words:
+            hashes.setdefault(_digest(key, word), "site")
+    LOGGER.info(f"Log archives: {len(hosts):,} servers, {len(site):,} words in the site's name")
     if not hashes:
         LOGGER.error("No identifiers found: run Phase 4h first")
         return 1
@@ -221,13 +279,29 @@ class Identifiers:
         for match in TOKEN.finditer(text):
             token = match.group()
             kind = self.kind(token)
-            if kind:
+            if kind and kind != "subnet":                # a bare a.b.c is a version as often as a network
                 yield match.start(), match.end(), kind
+            elif (subnet := self._subnet(text, match)):
+                yield match.start(), match.start() + len(subnet), "subnet"
             elif "." in token or "@" in token:
                 for part in re.finditer(r"[^.@]+", token):
                     kind = self.kind(part.group())
                     if kind:
                         yield match.start() + part.start(), match.start() + part.end(), kind
+
+    def _subnet(self, text: str, match):
+        """An internal /24 written as a range (10.1.2.x, 10.1.2.0/24, 10.1.2.*): its 'a.b.c', else None.
+        A wider block (192.168.0.0/16) names no network of the site."""
+        found = SUBNET_TOKEN.fullmatch(match.group())
+        if not found:
+            return None
+        after = text[match.end():match.end() + 3]
+        block = re.match(r"/(\d{1,2})", after)
+        if block and int(block.group(1)) < 24:
+            return None
+        if not (found.group(2) or after[:1] == "/" or after[:2] == ".*"):
+            return None
+        return found.group(1) if self.kind(found.group(1)) == "subnet" else None
 
     def find(self, text: str):
         """(line number, kind) of every identifier in text."""
@@ -296,9 +370,23 @@ def _text(blob: bytes):
 
 def check_files(files, identifiers: Identifiers) -> int:
     """files: (label, path, read() -> bytes). Logs every problem; returns how many."""
+    if not files:
+        return 0
+    paths = {path for _, path, _ in files}
+    ignored = subprocess.run(
+        ["git", "check-ignore", "--no-index", "--stdin", "-z"],
+        cwd=ROOT,
+        input=("\0".join(sorted(paths)) + "\0").encode("utf-8"),
+        capture_output=True,
+    )
+    if ignored.returncode not in (0, 1):
+        ignored.check_returncode()
+    ignored_paths = set(ignored.stdout.decode("utf-8").split("\0"))
     problems = 0
     for label, path, read in files:
         reason = refused(path)
+        if reason is None and path in ignored_paths:
+            reason = "ignored data or local artifact"
         if reason:
             LOGGER.error(f"Refused {label}: {reason}")
             problems += 1
@@ -345,10 +433,10 @@ def pre_push(remote: str) -> int:
         commits += git("rev-list", parts[1], "--not", f"--remotes={remote}").split()
     seen, files = set(), []
     for sha in dict.fromkeys(commits):
-        for path in git("diff-tree", "-r", "--root", "--no-commit-id", "--name-only", "--diff-filter=ACMR", "-z", sha).split("\0"):
+        for path in git("diff-tree", "-m", "-r", "--root", "--no-commit-id", "--name-only", "--diff-filter=ACMR", "-z", sha).split("\0"):
             blob = path and git("rev-parse", f"{sha}:{path}").strip()
-            if path and blob not in seen:
-                seen.add(blob)
+            if path and (path, blob) not in seen:
+                seen.add((path, blob))
                 files.append((f"{path} @ {sha[:8]}", path, lambda b=blob: git("cat-file", "blob", b, binary=True)))
     problems = check_files(files, identifiers)
     LOGGER.info(f"Checked {len(files):,} files in {len(set(commits)):,} commits")
@@ -364,9 +452,8 @@ def scan() -> int:
         LOGGER.error("No identifier list: python scripts/git_guard.py identifiers")
         return 1
     tracked = set(git("ls-files", "-z").split("\0")) - {""}
-    ignored = set(git("ls-files", "-c", "-i", "--exclude-standard", "-z").split("\0"))
     others = set(git("ls-files", "--others", "--exclude-standard", "-z").split("\0")) - {""}
-    paths = sorted(p for p in (tracked - ignored) | others if (ROOT / p).is_file())
+    paths = sorted(p for p in tracked | others if (ROOT / p).is_file())
     through_filter = filtered_paths(paths)
     key = NameKey(identifiers)
 

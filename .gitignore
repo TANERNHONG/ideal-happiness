@@ -1,23 +1,121 @@
-# What stays out of git. scripts/git_guard.py refuses a commit or push that would include any of it anyway.
+# Local inputs, data, and generated files. The Git guard also checks these rules when its hooks are enabled.
 
-# Logs and everything derived from them: lines, names, addresses, scores, models
-/data
+# Input and export directories, including names used before the pipeline restructure
+data/
+data-azure/
+data-azure-source/
+data-azure-legacy/
+input/
+inputs/
+raw-data/
+phase0_raw/
+datasets/
+corpora/
+downloads/
+uploads/
+exports/
+output/
+outputs/
+logs/
+review_labels/
+extracted_*logs/
+*_logs/
+*_ml_*/
 /runtime
 /outdated
 /triage-console/var/
-*.sqlite
-*.sqlite3
-*.db
-*.pkl
-*.npz
-*.parquet
-*.joblib
 
-# Site-specific lists and findings (real servers, addresses, accounts)
-/pipeline/phase9_llm_triage/site/*.csv
+# Data files that can be saved outside those directories
+*.[cC][sS][vV]
+*.[tT][sS][vV]
+*.[jJ][sS][oO][nN][lL]
+*.[nN][dD][jJ][sS][oO][nN]
+*.[tT][xX][tT]
+*.[lL][oO][gG]
+*.[eE][vV][tT][xX]
+*.[pP][cC][aA][pP]
+*.[pP][cC][aA][pP][nN][gG]
+*.[xX][lL][sS]
+*.[xX][lL][sS][xX]
+*.[xX][lL][sS][mM]
+*.[oO][dD][sS]
+*.[dD][oO][cC][xX]
+*.[pP][dD][fF]
+*.[pP][aA][rR][qQ][uU][eE][tT]
+*.[sS][qQ][lL][iI][tT][eE]
+*.[sS][qQ][lL][iI][tT][eE]3
+*.[dD][bB]
+*.[dD][uU][cC][kK][dD][bB]
+*.[zZ][iI][pP]
+*.[tT][aA][rR]
+*.[gG][zZ]
+*.[tT][gG][zZ]
+*.7[zZ]
+*.[rR][aA][rR]
+*.[bB][zZ]2
+*.[xX][zZ]
+*.[zZ][sS][tT]
+*.[pP][kK][lL]
+*.[pP][iI][cC][kK][lL][eE]
+*.[nN][pP][zZ]
+*.[nN][pP][yY]
+*.[jJ][oO][bB][lL][iI][bB]
+*.[sS][aA][fF][eE][tT][eE][nN][sS][oO][rR][sS]
+*.[oO][nN][nN][xX]
+*.[oO][nN][nN][xX].[jJ][sS][oO][nN]
+*.[pP][tT]
+*.[pP][tT][hH]
+*.[sS][qQ][lL][iI][tT][eE]-*
+*.[sS][qQ][lL][iI][tT][eE]3-*
+*.[dD][bB]-*
+*.[dD][uU][cC][kK][dD][bB].*
+*.[xX][mM][lL]
+*.[eE][vV][tT]
+*.[eE][tT][lL]
+*.[cC][aA][pP]
+*.[hH][aA][rR]
+*.[eE][mM][lL]
+*.[mM][sS][gG]
+*.[mM][bB][oO][xX]
+*.[sS][qQ][lL]
+*.[dD][uU][mM][pP]
+*.[bB][aA][kK]
+*.[fF][eE][aA][tT][hH][eE][rR]
+*.[aA][rR][rR][oO][wW]
+*.[hH]5
+*.[hH][dD][fF]5
+*.[aA][vV][rR][oO]
+*.[oO][rR][cC]
+*.[iI][pP][yY][nN][bB]
+
+# Reports and screenshots (they show real servers, addresses and accounts); add a made-up one with git add -f
+*.[hH][tT][mM]
+*.[hH][tT][mM][lL]
+*.[pP][nN][gG]
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[gG][iI][fF]
+*.[wW][eE][bB][pP]
+*.[bB][mM][pP]
+
+# Analyst-supplied site context and findings
+/pipeline/phase9_llm_triage/site/*
+!/pipeline/phase9_llm_triage/site/README.md
 !/pipeline/phase9_llm_triage/site/public_holidays.csv
 /HYPOTHESIS_REGISTER.md
 /PRESENTATION_PREP.md
+
+# Repository fixtures and reference tables used by the application
+!/pipeline/phase1_classify/event_log_samples/exceptions.log
+!/pipeline/phase1_classify/event_log_samples/unclassified.log
+!/pipeline/phase1_classify/event_log_samples/valid.log
+!/pipeline/phase1_classify/windows_attack_coverage.csv
+!/pipeline/phase1_classify/windows_event_map.csv
+!/pipeline/source_rules/devo_alert_catalogue.csv
+!/pipeline/source_rules/source_tables.csv
+!/triage-console/requirements.txt
+!/triage-console/web/index.html
+!/triage-console/service/random_words.txt
 
 # Screenshots of the console (they can show real servers and accounts); add a made-up one with git add -f
 /whitepaper/figures/
@@ -49,9 +147,7 @@ __pycache__/
 /.claude/
 
 # LaTeX and Typst output
-/whitepaper/*.pdf
 /whitepaper/*.aux
-/whitepaper/*.log
 /whitepaper/*.out
 /whitepaper/*.toc
 /whitepaper/*.fls

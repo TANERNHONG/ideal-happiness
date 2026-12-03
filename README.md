@@ -717,10 +717,17 @@ Every number above describes the alerts raised. These say how good they are, and
   database, pickle, array or model file), the site lists (`site/*.csv` but the public holidays), findings
   (`HYPOTHESIS_REGISTER.md`, `PRESENTATION_PREP.md`), console screenshots, release archives and secrets. A commit
   that holds one is refused, even with `git add -f`.
-- **Real names become pseudonyms in git.** The name filter (`.gitattributes`) turns every server, address and account
-  that Phase 4h (or, for PF until 4h runs, Phase 1) has seen into a stable pseudonym (`srv-07`, `acct-03`, an address
-  in 198.18.0.0/15) as a file enters git, and back as git writes it out. Your files read as before; a clone without
-  the key in `.git/` shows only pseudonyms. Rebuild the list after a new Phase 4h run: `python scripts/git_guard.py identifiers`.
+- **Real names become pseudonyms in git.** The name filter (`.gitattributes`) turns every account Phase 4h has seen,
+  every server, OSSEC agent and address in Phase 4h's lists and Phase 1's tables, each internal /24 written as a range
+  (`a.b.c.x`, `a.b.c.0/24`) and the site's name from the archives into a stable pseudonym (`srv-07`, `acct-03`, an
+  address in 198.18.0.0/15) as a file enters git, and back as git writes it out. Your files read as before; a clone
+  without the key in `.git/` shows only pseudonyms. Rebuild the list after a new Phase 1 or 4h run:
+  `python scripts/git_guard.py identifiers`.
+- **The guard works only once it is set up.** A fresh clone has neither the hooks nor the filter:
+  `python scripts/git_guard.py setup` (check with `git config core.hooksPath`, which should print `.githooks`).
+- **Examples use made-up names.** Write `server-a`, `user-a`, `Example Site`, `10.200.x.x` or a documentation address
+  (192.0.2.x, 198.51.100.x, 203.0.113.x) in code, docs and tests, never a real one. Names that reached GitHub before
+  2026-12-03 were replaced in the files and in the history; the mapping back is in `.git/scrub/map.json` (local only).
 - **A push is checked:** every file in the pushed commits for refused paths and real names, then
   `python scripts/check.py` (the console's and the pipeline's tests and the web build). Run that yourself before a release.
 - **Releases are tags** (`v0.2.0`), matching VERSIONS.md.
